@@ -17,7 +17,7 @@ import java.util.Set;
  * 只移植 {@code loads()} 走到的路径：schema、strict、stream_stable 与日志相关的分支都已删去，其余控制流与语句顺序照原版。
  * 数字、注释、数组与括号的解析已经接到 {@link NumberParser}、{@link CommentParser}、{@link ArrayParser} 与 {@link ParenthesizedParser}；
  * 字符串解析（入口部分与扫描循环）已全部移植到 {@link StringParser}；
- * 对象的解析方法仍是占位，由后续任务接到各自的解析器。
+ * 对象的解析已移植到 {@link ObjectParser}，{@code loads()} 路径至此全部移植完成。
  *
  * <p>
  * 字符模型按码点。Python 的 {@code str} 是码点序列，emoji、扩展区汉字、数学字母数字这类非 BMP 字符在原版里是一个字符；
@@ -392,11 +392,12 @@ final class JsonParser {
 	}
 
 	/**
-	 * 解析对象值。尚未移植。
+	 * 解析对象值；原版的 schema、path 参数只服务于 schema 路径，删去。实现见 {@link ObjectParser}。
 	 * @see json_parser.py:36-41 parse_object
+	 * @see parse_object.py:379-485 parse_object
 	 */
 	Object parseObject() {
-		throw new UnsupportedOperationException("not ported yet");
+		return ObjectParser.parse(this);
 	}
 
 	/**

@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Map;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -38,17 +37,17 @@ class JsonRepairTest {
 		assertEquals("", JsonRepair.loads("null", true));
 	}
 
-	// 修复解析器抛出的任何异常都包成 JsonRepairException，消息只含异常类名、不含输入
+	// 修复解析器失败时，异常被包成 JsonRepairException，消息里只有异常类名、不含输入内容。
+	// 超深嵌套会让解析器栈溢出（原版对同样的输入抛 ValueError：超过支持的递归深度）
 	@Test
 	void parserFailuresAreWrappedWithoutLeakingTheInput() {
-		JsonRepairException e = assertThrows(JsonRepairException.class, () -> JsonRepair.loads("{\"secret\": "));
-		assertEquals("java.lang.UnsupportedOperationException", e.getMessage()); // 对象解析尚未移植
-		assertFalse(e.getMessage().contains("secret"));
-		assertThrows(JsonRepairException.class, () -> JsonRepair.loads("{\"secret\": ", true));
+		String deep = "[".repeat(20000);
+		JsonRepairException e = assertThrows(JsonRepairException.class, () -> JsonRepair.loads(deep));
+		assertFalse(e.getMessage().contains("["));
+		assertThrows(JsonRepairException.class, () -> JsonRepair.loads(deep, true));
 	}
 
 	@Test
-	@Disabled("对象解析在任务 5 移植")
 	void invalidFallsThroughToRepair() {
 		assertEquals(Map.of("a", 1), JsonRepair.loads("{\"a\":1} x"));
 		assertEquals(Map.of("a", 1), JsonRepair.loads("{\"a\":1,}"));

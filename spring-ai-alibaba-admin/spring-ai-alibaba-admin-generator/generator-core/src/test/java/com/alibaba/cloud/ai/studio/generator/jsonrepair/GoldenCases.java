@@ -26,7 +26,7 @@ final class GoldenCases {
 	 * {@code JsonRepairGoldenTest} 整体跳过回放（在测试摘要里显示为 skipped），默认构建保持绿色；
 	 * 任务 5 移植完成后改为 true，默认构建回放全部 2023 条（其中末尾 45 条是含非 BMP 字符的用例）。
 	 */
-	public static final boolean PORT_COMPLETE = false;
+	public static final boolean PORT_COMPLETE = true;
 
 	private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
