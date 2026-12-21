@@ -18,9 +18,9 @@ import java.util.function.IntPredicate;
  * Python 对"没有字符"的等价物是 {@code ""}，各 {@code is…()} 对它都是假。
  *
  * <p>
- * 与 Python 的已知差异（接受）：isDigit / isAlpha / isAlNum 用 Java 的 Character 判断，在生僻字符上
- * 与 Python 不同——例如 "²" 在 Python 里 isdigit() 为真，而 Character.isDigit 为假；罗马数字这类
- * isnumeric 字符在 Python 里 isalnum() 为真，在 Java 里为假。isSpace 没有这个差异。
+ * isDigit / isAlpha / isAlNum 不用 Java 的 {@code Character.isDigit / isLetter}：它们与 Python 并不等价，
+ * 而原版的行为由 Python 的判定决定（例如上标数字 U+00B2 在 Python 里是数字，原版据此决定一个数组元素是不是
+ * 缺少引号的字符串）。这三个方法直接查 {@link PyCharTables} 里记录的 Python 判定结果。
  */
 final class PyStr {
 
@@ -42,7 +42,12 @@ final class PyStr {
 	 * @see Python 内置 str.isdigit()（json_parser.py:197、parser_parenthesized.py:105 等处调用）
 	 */
 	static boolean isDigit(String s) {
-		return matchesAll(s, Character::isDigit);
+		return matchesAll(s, PyStr::isDigitCodePoint);
+	}
+
+	/** 一个码点是否是 Python 意义上的数字：查 {@link PyCharTables#ISDIGIT} */
+	private static boolean isDigitCodePoint(int codePoint) {
+		return inRanges(PyCharTables.ISDIGIT, codePoint);
 	}
 
 	/**
@@ -50,7 +55,12 @@ final class PyStr {
 	 * @see Python 内置 str.isalpha()（json_parser.py:193、parse_number.py:23 等处调用）
 	 */
 	static boolean isAlpha(String s) {
-		return matchesAll(s, Character::isLetter);
+		return matchesAll(s, PyStr::isAlphaCodePoint);
+	}
+
+	/** 一个码点是否是 Python 意义上的字母：查 {@link PyCharTables#ISALPHA} */
+	private static boolean isAlphaCodePoint(int codePoint) {
+		return inRanges(PyCharTables.ISALPHA, codePoint);
 	}
 
 	/**
@@ -58,7 +68,34 @@ final class PyStr {
 	 * @see Python 内置 str.isalnum()（parse_string.py:119、:137 等处调用）
 	 */
 	static boolean isAlNum(String s) {
-		return matchesAll(s, codePoint -> Character.isLetter(codePoint) || Character.isDigit(codePoint));
+		return matchesAll(s, PyStr::isAlNumCodePoint);
+	}
+
+	/** 一个码点是否是 Python 意义上的字母或数字：查 {@link PyCharTables#ISALNUM} */
+	private static boolean isAlNumCodePoint(int codePoint) {
+		return inRanges(PyCharTables.ISALNUM, codePoint);
+	}
+
+	/**
+	 * 二分查找：码点是否落在某个区间内（区间含两端，按起点升序且互不相交）。
+	 */
+	private static boolean inRanges(int[][] ranges, int codePoint) {
+		int low = 0;
+		int high = ranges.length - 1;
+		while (low <= high) {
+			int mid = (low + high) >>> 1;
+			int[] range = ranges[mid];
+			if (codePoint < range[0]) {
+				high = mid - 1;
+			}
+			else if (codePoint > range[1]) {
+				low = mid + 1;
+			}
+			else {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

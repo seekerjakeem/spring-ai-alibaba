@@ -97,4 +97,37 @@ class PyStrTest {
 		assertFalse(PyStr.isAlNum(null));
 	}
 
+	// 与 Python 的 str.isdigit / isalpha / isalnum 逐个字符一致。期望值都是 Python 的实际结果。
+	// 其中几种是 Java 的 Character.isDigit / isLetter 会判错的：
+	//   上标数字、带圈数字（U+00B2、U+2460）是数字；罗马数字、分数、计数单位（U+2167、U+00BC、U+09F4、U+0BF0）不是数字，
+	//   但属于"字母数字"；emoji 两者都不是。
+	@Test
+	void digitAlphaAlNumMatchPythonPerCharacter() {
+		check("\u0078", true, false, true, "letter x");
+		check("\u00B2", false, true, true, "SUPERSCRIPT TWO");
+		check("\u00B9", false, true, true, "SUPERSCRIPT ONE");
+		check("\u2460", false, true, true, "CIRCLED DIGIT ONE");
+		check("\u2167", false, false, true, "ROMAN NUMERAL EIGHT");
+		check("\u00BC", false, false, true, "VULGAR FRACTION ONE QUARTER");
+		check("\u09F4", false, false, true, "BENGALI CURRENCY NUMERATOR ONE");
+		check("\u0BF0", false, false, true, "TAMIL NUMBER TEN");
+		check("\u3007", false, false, true, "IDEOGRAPHIC NUMBER ZERO");
+		check("\u0663", false, true, true, "ARABIC-INDIC DIGIT THREE");
+		check("\uD835\uDFCF", false, true, true, "MATH BOLD DIGIT ONE");
+		check("\uD835\uDC00", true, false, true, "MATH BOLD CAPITAL A");
+		check("\uD83D\uDE00", false, false, false, "GRINNING FACE");
+		check("\u0035", false, true, true, "ascii digit");
+		check("\u4E2D", true, false, true, "CJK");
+		check("\u00E9", true, false, true, "e-acute");
+		check("\u005F", false, false, false, "underscore");
+		check("\u2070", false, true, true, "SUPERSCRIPT ZERO");
+		check("\u24EA", false, true, true, "CIRCLED DIGIT ZERO");
+	}
+
+	private static void check(String ch, boolean isAlpha, boolean isDigit, boolean isAlNum, String name) {
+		assertEquals(isAlpha, PyStr.isAlpha(ch), "isalpha(" + name + ")");
+		assertEquals(isDigit, PyStr.isDigit(ch), "isdigit(" + name + ")");
+		assertEquals(isAlNum, PyStr.isAlNum(ch), "isalnum(" + name + ")");
+	}
+
 }
