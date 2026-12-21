@@ -1146,9 +1146,8 @@ final class StringParser {
 	 * <p>
 	 * 如果最后一个字符是非 BMP 字符，它占两个 {@code char}（一对代理项），只删一个 {@code char} 会留下半个字符；
 	 * 所以先看末尾是不是低位代理项、前面是不是与它配对的高位代理项，是就删两个，否则删一个。
-	 * 调用它的几处（{@link #normalizeEscapeSequence}、{@link #rstrip}）末尾一定是一个 BMP 字符（反斜杠或空白），
-	 * 实际只会走删一个的分支；按码点删除是为了与原版的 {@code [:-1]}（去掉最后一个字符）在语义上保持一致，
-	 * 调用方不必先确认末尾不是非 BMP 字符。
+	 * 无论末尾是什么字符，这里的语义都与原版的 {@code [:-1]}（去掉最后一个字符）一致，
+	 * 调用方不必先确认末尾是不是非 BMP 字符。
 	 */
 	private static void removeLastCodePoint(StringBuilder sb) {
 		int length = sb.length();
