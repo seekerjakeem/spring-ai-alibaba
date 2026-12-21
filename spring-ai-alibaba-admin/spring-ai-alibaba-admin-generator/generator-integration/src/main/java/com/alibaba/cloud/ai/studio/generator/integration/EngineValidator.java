@@ -22,6 +22,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.alibaba.cloud.ai.studio.core.workflow.WorkflowConfig;
 import com.alibaba.cloud.ai.studio.core.workflow.processor.AbstractExecuteProcessor;
@@ -92,11 +94,22 @@ public final class EngineValidator {
 	}
 
 	public EngineValidationResult validate(String configJson) {
+		if (configJson == null) {
+			return new EngineValidationResult(false, List.of("配置为空"), false);
+		}
 		EngineValidationResult preCheck = structuralPreCheck(configJson);
 		if (!preCheck.passed()) {
 			return preCheck;
 		}
-		WorkflowConfig config = JsonUtils.fromJson(configJson, WorkflowConfig.class);
+		// 解析失败不是引擎崩溃：校验逻辑还没有被调用，所以 engineCrashed 为假
+		WorkflowConfig config;
+		try {
+			config = JsonUtils.fromJson(configJson, WorkflowConfig.class);
+		}
+		catch (Exception e) {
+			// 不捕获 Error。错误信息只带出错的字段路径，不带配置内容（配置里可能有模型配置）
+			return new EngineValidationResult(false, List.of("配置无法解析成 admin 的工作流配置：" + parseErrorMessage(e)), false);
+		}
 		ExecuteProcessor.CheckFlowParamResult result;
 		try {
 			result = manager.checkWorkflowConfig(config);
@@ -119,8 +132,8 @@ public final class EngineValidator {
 	 * 结构预检：只用 Jackson 解析，不依赖 admin 的类。命中任何一条规则都不交给引擎（{@code engineCrashed} 为假）。
 	 *
 	 * <p>
-	 * 规则：JSON 不合法；顶层缺少 nodes；nodes 为空；节点类型没有对应的处理器；节点缺少 node_param，
-	 * 或 Judge/VariableAssign/VariableHandle 的 node_param 为空对象。
+	 * 规则：JSON 不合法；顶层缺少 nodes；nodes 为空；顶层缺少 edges（或不是数组）；节点类型没有对应的处理器；
+	 * 节点缺少字符串类型的 id；节点缺少 node_param，或 Judge/VariableAssign/VariableHandle 的 node_param 为空对象。
 	 */
 	public static EngineValidationResult structuralPreCheck(String configJson) {
 		JsonNode root;
@@ -137,10 +150,19 @@ public final class EngineValidator {
 		if (nodes.isEmpty()) {
 			return failed("nodes 为空");
 		}
+		// 没有 edges（字段缺失、为 null、不是数组）时解析会成功，随后引擎在构图时空指针，所以必须在这里拦下
+		if (!root.hasNonNull("edges") || !root.get("edges").isArray()) {
+			return failed("缺少 edges");
+		}
 		List<String> errors = new ArrayList<>();
 		for (JsonNode node : nodes) {
-			String id = node.isObject() && node.hasNonNull("id") && node.get("id").isTextual() ? node.get("id").asText() : "<未知 id>";
+			// 没有 id 的节点同样会让引擎崩溃，预检必须拦下
+			boolean hasId = node.isObject() && node.hasNonNull("id") && node.get("id").isTextual();
+			String id = hasId ? node.get("id").asText() : "<未知 id>";
 			String type = node.isObject() && node.hasNonNull("type") && node.get("type").isTextual() ? node.get("type").asText() : "<缺失>";
+			if (!hasId) {
+				errors.add("节点 " + type + " 缺少 id");
+			}
 			if (!HANDLED_TYPES.contains(type)) {
 				errors.add("节点 " + id + " 的类型 " + type + " 没有对应的处理器");
 				continue;
@@ -158,6 +180,65 @@ public final class EngineValidator {
 
 	private static EngineValidationResult failed(String error) {
 		return new EngineValidationResult(false, List.of(error), false);
+	}
+
+	/** Jackson 的引用链：{@code (through reference chain: 类名["nodes"]->java.util.ArrayList[0]->类名["config"])} */
+	private static final Pattern REFERENCE_CHAIN = Pattern
+		.compile("\\(through reference chain: (.*?)(?<!,)\\)");
+
+	/** 引用链里的一个环节：要么是 {@code ["字段名"]}，要么是紧跟其后的 {@code java.util.ArrayList[下标]} */
+	private static final Pattern CHAIN_LINK = Pattern.compile("\\[\"([^\"]+)\"\\]|java\\.util\\.ArrayList\\[(\\d+)\\]");
+
+	/** 去掉异常类名前缀：第一个 ": " 之前只含字母、数字、_、.、$ 时才视为类名 */
+	private static final Pattern CLASS_NAME_PREFIX = Pattern.compile("^([A-Za-z0-9_.$]+): ");
+
+	private static final int MAX_PARSE_ERROR_LENGTH = 500;
+
+	/**
+	 * 把解析异常的消息整理成一条不含配置内容的错误信息：去掉异常类名前缀，合并空白，
+	 * 把末尾很长的 reference chain 换成精简的"出错字段：a[0].b"路径，超过 500 个字符则截断。
+	 */
+	static String parseErrorMessage(Exception e) {
+		Throwable cause = e.getCause();
+		String message = cause != null ? cause.getMessage() : e.getMessage();
+		if (message == null) {
+			message = (cause != null ? cause : e).getClass().getName();
+		}
+		Matcher chain = REFERENCE_CHAIN.matcher(message);
+		String path = null;
+		if (chain.find()) {
+			path = simplifyReferenceChain(chain.group(1));
+			message = message.substring(0, chain.start()) + message.substring(chain.end());
+		}
+		message = CLASS_NAME_PREFIX.matcher(message).replaceFirst("");
+		message = message.replaceAll("\\s+", " ").trim();
+		if (path != null) {
+			message = message + " 出错字段：" + path;
+		}
+		if (message.length() > MAX_PARSE_ERROR_LENGTH) {
+			message = message.substring(0, MAX_PARSE_ERROR_LENGTH) + "…";
+		}
+		return message;
+	}
+
+	/** 把 {@code 类名["nodes"]->java.util.ArrayList[0]->类名["config"]} 精简成 {@code nodes[0].config} */
+	private static String simplifyReferenceChain(String chain) {
+		StringBuilder path = new StringBuilder();
+		String field = null;
+		Matcher link = CHAIN_LINK.matcher(chain);
+		while (link.find()) {
+			if (link.group(1) != null) {
+				if (path.length() > 0) {
+					path.append('.');
+				}
+				field = link.group(1);
+				path.append(field);
+			}
+			else if (field != null) {
+				path.append('[').append(link.group(2)).append(']');
+			}
+		}
+		return path.toString();
 	}
 
 	// 协作对象一律传 null：实测 22 个处理器的构造器参数全是引用类型，校验时也不会用到它们
