@@ -138,6 +138,10 @@ public final class AdminClient implements AutoCloseable {
 
 	/** 删除应用。应用编号先做 URL 编码再拼进地址：编号里有空格之类的字符时，请求也能正常发出 */
 	public void deleteApp(String appId) {
+		if (appId == null) {
+			// 调用方的编程错误，不是接口调用失败，所以不用 AdminApiException
+			throw new IllegalArgumentException("appId must not be null");
+		}
 		send("DELETE", "/console/v1/apps/" + URLEncoder.encode(appId, StandardCharsets.UTF_8), null, true, true);
 	}
 

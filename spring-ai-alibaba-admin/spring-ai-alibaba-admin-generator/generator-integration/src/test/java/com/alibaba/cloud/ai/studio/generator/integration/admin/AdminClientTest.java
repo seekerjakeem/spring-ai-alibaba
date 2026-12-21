@@ -85,6 +85,13 @@ class AdminClientTest {
 		assertThrows(IllegalArgumentException.class, () -> client.login("saa", null));
 	}
 
+	// 应用编号为 null：同样是调用方的编程错误。不会发出任何请求，所以不需要后端
+	@Test
+	void aNullAppIdIsRejected() {
+		AdminClient client = new AdminClient("http://localhost:8080");
+		assertThrows(IllegalArgumentException.class, () -> client.deleteApp(null));
+	}
+
 	// 需要后端的测试统一从这里拿客户端：没设置环境变量就跳过（不是失败）。
 	// 没有声明 private，是为了让同一包里的 RealExecutionSmokeTest 也能用。
 	static AdminClient client() {
