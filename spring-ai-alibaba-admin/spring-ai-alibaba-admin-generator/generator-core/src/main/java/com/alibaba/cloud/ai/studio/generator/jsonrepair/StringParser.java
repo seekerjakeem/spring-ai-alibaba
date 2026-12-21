@@ -35,9 +35,8 @@ final class StringParser {
 	static final Object NO_DIRECT_RESULT = new Object();
 
 	/**
-	 * 行内容器的闭合定界符到它对应的开启符的映射：{@code {"[": "]", "{": "}", "(": ")"}'}）。
-	 * 原版是从开启符映射到闭合定界符（{@code {"[": "]", ...}}），这里保持同样的键与值。
-	 * 供扫描部分使用。
+	 * 行内容器的定界符映射：键是开启符，值是它对应的闭合定界符（{@code {"[": "]", "{": "}", "(": ")"}}），
+	 * 与原版的键值方向相同。供扫描部分使用。
 	 * @see parse_string.py:15 INLINE_CONTAINER_CLOSING_DELIMITERS
 	 */
 	static final Map<String, String> INLINE_CONTAINER_CLOSING_DELIMITERS = Map.of("[", "]", "{", "}", "(", ")");
