@@ -45,8 +45,24 @@ import sys
 
 NOT_PORTED = "E\tUnsupportedOperationException"
 MAX_MISMATCH_LINES = 50
-GOLDEN_RATIO = 0.3
+# Generation modes, chosen per input by ``rng.random()`` in this order. The
+# ratios are measured: they make array-shaped inputs (and floats inside them)
+# the majority of the results while keeping the other two kinds of input.
+GOLDEN_RATIO = 0.08  # one input from the golden corpus, truncated or concatenated
+RANDOM_RATIO = 0.15  # random concatenation from the character pool
+NUMERIC_RATIO = 0.55  # numeric fragments inside an array / parentheses
+# the remaining 22%: numeric fragments + fragments that need string parsing
 MAX_RANDOM_LENGTH = 40
+MAX_FRAGMENTS = 5
+
+# Fragments of the container-shaped inputs. The numeric ones exercise the
+# number parser (ints, floats, exponents, underscores, big numbers, -0.0); the
+# others are literals the original library parses from strings.
+NUMERIC_FRAGMENTS = ["1", "-2", "0", "3.5", "-0.25", "1e3", "1.5E-2", ".5", "5.", "1_000", "2147483648", "99999999999999999999999", "007", "1,5", "-0.0"]
+STRING_FRAGMENTS = ["NaN", "Infinity", "-Infinity", "true", "false", "null", "12abc", "0x10", '"q"', "'s'", "e"]
+# (left, right) wrapper around the fragments.
+WRAPPERS = [("[", "]"), ("[", ""), ("[", ","), ("[", ",]"), ("(", ")"), ("(", ""), ("[[", "]]"), ("[[]]", ""), ("[[]", "")]
+SEPARATORS = [", ", ",", " ", ",,", " , ", ",\n", ",\t"]
 
 # module directory relative to this script: <module>/tools/fuzz_json_repair.py
 MODULE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -110,7 +126,9 @@ def canonical(value):
     NaN == NaN and same-sign infinities compare equal; int and float, bool and
     int never do (Python's ``==`` would equate ``1`` with ``1.0`` and ``True``
     with ``1`` even inside containers). Tuples (the original library returns
-    them for parenthesised input) are normalised to lists.
+    them for parenthesised input) are normalised to lists. The sign of a float
+    is part of the comparison: Python's ``==`` would equate ``-0.0`` with
+    ``0.0``.
     """
     if isinstance(value, bool):
         return ("bool", value)
@@ -119,7 +137,7 @@ def canonical(value):
     if isinstance(value, float):
         if math.isnan(value):
             return ("float", "nan")
-        return ("float", value)
+        return ("float", value, math.copysign(1.0, value))
     if isinstance(value, str):
         return ("str", value)
     if value is None:
@@ -140,7 +158,8 @@ def generate(rng, count, golden):
     """Generate ``count`` inputs with the dedicated generator ``rng``."""
     inputs = []
     for _ in range(count):
-        if rng.random() < GOLDEN_RATIO:
+        roll = rng.random()
+        if roll < GOLDEN_RATIO:
             text = rng.choice(golden)
             if rng.random() < 0.5:
                 # truncate at a random length (never the full text)
@@ -149,10 +168,20 @@ def generate(rng, count, golden):
                 other = rng.choice(golden)
                 text = text + other
             inputs.append(text)
-            continue
-        length = rng.randint(0, MAX_RANDOM_LENGTH)
-        inputs.append("".join(rng.choice(POOL) for _ in range(length)))
+        elif roll < GOLDEN_RATIO + RANDOM_RATIO:
+            length = rng.randint(0, MAX_RANDOM_LENGTH)
+            inputs.append("".join(rng.choice(POOL) for _ in range(length)))
+        else:
+            fragments = NUMERIC_FRAGMENTS if roll < GOLDEN_RATIO + RANDOM_RATIO + NUMERIC_RATIO else NUMERIC_FRAGMENTS + STRING_FRAGMENTS
+            inputs.append(container_input(rng, fragments))
     return inputs
+
+
+def container_input(rng, fragments):
+    """0 to MAX_FRAGMENTS fragments joined by random separators, wrapped in a random pair of brackets."""
+    count = rng.randint(0, MAX_FRAGMENTS)
+    left, right = rng.choice(WRAPPERS)
+    return left + rng.choice(SEPARATORS).join(rng.choice(fragments) for _ in range(count)) + right
 
 
 def check_categories(inputs):
