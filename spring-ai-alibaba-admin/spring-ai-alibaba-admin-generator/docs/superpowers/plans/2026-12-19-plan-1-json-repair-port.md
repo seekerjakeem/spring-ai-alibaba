@@ -470,7 +470,16 @@ git commit -m "feat(admin): port array and parenthesized parsing"
 
 ---
 
-### Task 4: 字符串
+### Task 4a + 4b: 字符串
+
+2026-12-21 拆成两步（任务约 940 行原版代码，两个大函数占了近三分之一，一次做完出错的风险太高）：
+
+- **任务 4a：入口部分。** 常量与状态类、五个定界符辅助函数、快速解析带引号的字符串、入口函数、代码块围栏的处理、布尔值与空值的识别（已在任务 2 移植）。完成后，简单带引号的字符串直接从入口返回结果。验收：黄金子集里**只走入口、不进入扫描循环的 86 条**全部通过（编号见下），这些用例是在原版上统计"是否进入 `_scan_string_body`"得到的。
+- **任务 4b：扫描部分。** 其余的判定函数、主扫描循环 `_scan_string_body`、收尾函数 `_finalize_string_result`，以及 `object_value_context.py` 的两个函数。完成后字符串解析全部结束。验收：黄金子集 122 条全部通过（即 4a 的 86 条加需要扫描循环的 36 条）。
+
+任务 4a 的黄金子集（86 条）：`58,86,94,141,142,143,144,145,156,158,160,164,166,167,171,172,173,175,195,201,215,223,237,247,256,261,412,415,416,417,418,419,420,421,422,432,435,437,439,455,576,581,582,585,586,587,797,800,801,825,827,828,829,884,889,890,891,892,893,897,966,1016,1018,1020,1021,1034,1035,1036,1061,1069,1075,1077,1078,1094,1428,1429,1430,1431,1432,1433,1980,1981,1989,1990,2000,2010`
+
+下面"Step 1"到"Step 5"是任务 4 整体的要求；拆分后，任务 4a 只做其中入口部分的函数，任务 4b 做其余的。两个任务各自的说明里有具体的函数清单和验收命令。
 
 **Files:**
 - Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/{StringParser,StringParseState,JsonLlmBlock}.java`
@@ -479,7 +488,7 @@ git commit -m "feat(admin): port array and parenthesized parsing"
 
 **Interfaces:**
 - Produces: `StringParser.parse(JsonParser self) -> Object`；包内可见的静态辅助方法与 Python 同名（驼峰），供测试与审查对照。`JsonLlmBlock.parse(JsonParser parser) -> Object`（命中围栏时返回解析值，否则返回 `Boolean.FALSE`——与原版一致）。
-- Consumes: 任务 1–3；遇到内联的 `{…}` 会调用 `JsonParser.parseObject()`（任务 5 移植）。
+- Consumes: 任务 1–3。原版的 `parse_string.py` 里**没有**对 `parse_object()` 的调用（2026-12-21 核对源码确认），所以字符串解析不依赖对象解析。
 
 - [ ] **Step 1: 写失败的测试**
 
