@@ -325,7 +325,7 @@ admin 新增的输出键：`conversation_variables: [{key, type, desc, default_v
   ```
 - 工具条目的键是 `(provider_name, tool_name)`：MCP 的 `provider_name` = `server_code`，插件的 `provider_name` = `plugin_id`。
 - **`parameters` 缺省与 `[]` 含义不同**：字段缺失表示"参数未知"（MCP 工具的参数不在库里，导出时不写该字段），水合**不**过滤这类节点的 `input_params`；`parameters: []` 表示"该工具无入参"，水合把 `input_params` 过滤为空。这是对 Dify `_hydrate_tool_nodes` 的一处有意偏离（Dify 的目录总是带真实参数 schema）。
-- 资源文件由控制者从 admin 库只读导出一次（只查不含凭据的列，查询语句收录在 `tools/` 下备查）；实现者不连接数据库。
+- 资源文件由控制者从 admin 库只读导出一次（只查不含凭据的列，查询语句收录在 `generator-core/tools/` 下备查）；实现者不连接数据库。
 - Dify `tool_catalogue.py` 的格式化、打分、路由、查找逐函数移植，`provider_type` 取值改为 `mcp` / `plugin`。
 - 工具名或参数未知的 MCP 服务不进 `tools`（Planner 无法正确使用），只列在 `mcp_servers` 里。实际导出结果见 `docs/workspace-resources.json`。
 - 不提供资源文件时：工具目录为空且关闭工具与资源校验（同 Dify 目录构建失败的降级）。

@@ -16,20 +16,21 @@
 | 4b | `2026-12-21-plan-4b-pipeline.md` | 工具目录、提示词模板、admin 提示词、Planner/Builder 阶段、装配、工具水合、主流程；上游端到端测试原样移植（7 个任务） | 已写，待执行 |
 | 5 | `2026-12-21-plan-5-cli-and-smoke.md` | 资源目录、Dify Builder 重试循环、命令行测试用例、实况冒烟（3 个任务） | 已写，待执行 |
 
-## 迁移状态（2026-12-21）
+## 迁移状态（2026-12-21）：**迁移已完成**
 
-- **已迁入 fork**：全部文档（设计、计划、分析、参考资料、数据库导出样例）→ `spring-ai-alibaba-admin/spring-ai-alibaba-admin-generator/docs/`，提交 `bb4a0ef05`，分支 `feat/admin-workflow-generator`。文档里的包名、路径、Maven 命令、提交 scope 已改到新位置；六份计划和本路线图开头有"构建约定"。
-- **尚未迁入（由计划 V 第 1 步随模块骨架一起迁）**：
-  - 源码与测试：`src/main/java/com/example/saagen/**`、`src/test/java/**`、`src/test/resources/jsonrepair/golden.json` → `generator-core/`，包名改为 `com.alibaba.cloud.ai.studio.generator.*`。旧工程 HEAD 的任务 1、2 代码是迁移基准。
-  - 工具脚本 `tools/*.py`、`LICENSES/json-repair-0.60.1.txt` → `generator-core/` 下；文档里对 `tools/…`、`LICENSES/…`、`docs/workspace-resources.json` 的相对路径届时一并改定。
-  - 旧工程里尚未迁的 `docs/workspace-resources.json`（资源目录导出）→ 模块 `docs/`。
-- **计划 V 第 1 步必须解决的事项**：
-  1. 许可：fork 要求所有源文件带 Apache 2.0 文件头（`tools/linter/license/.licenserc.yaml`，检查范围覆盖全仓库）；从 json-repair 移植的文件按 MIT 必须保留原版权声明。做法：移植文件保留 MIT 声明并在 `.licenserc.yaml` 的排除项里**显式列出**这些路径，提交说明里写明原因；其余文件用 Apache 2.0 头。
-  2. 模块骨架：`spring-ai-alibaba-admin-generator/pom.xml`（packaging pom，父为 admin）+ `generator-core/pom.xml` + `generator-integration/pom.xml`；在 admin 的 `pom.xml` 的 `<modules>` 里加一行。**不**把本模块加为 server-start 的依赖。
-  3. 分层约束要能机械检查：core 层不得 import `com.alibaba.cloud.ai.studio`（除本模块自己的包）与 `org.springframework`（Jackson、JUnit 不算）。
-  4. 迁移后验收：旧工程 HEAD 上的全部测试（70 个）在新位置全过；黄金语料两个子集（330、26）全过；全量构建绿色。
-  5. 提交只含新模块目录和 admin `pom.xml` 的一行改动；用户工作区里未提交的 15 处改动不提交、不改动（建分支前后的状态快照已核对一致）。
-- 旧工程 `/Users/chenyaobang/Documents/11_DynamicWorkflow/saa-workflow-generator` 留作历史，不再往里写产品代码。
+旧工程 `/Users/chenyaobang/Documents/11_DynamicWorkflow/saa-workflow-generator` 的内容已全部迁入 fork，旧工程留作历史，不再往里写代码。工作位置：
+
+- 仓库：`/Users/chenyaobang/Documents/11_DynamicWorkflow/graph/spring-ai-alibaba`，分支 `feat/admin-workflow-generator`（未推送）。
+- 模块：`spring-ai-alibaba-admin/spring-ai-alibaba-admin-generator/`
+  - `generator-core/`——纯 Java（只依赖 Jackson、JUnit）。json-repair 移植（任务 1–2 的成果）、测试、2023 条黄金语料、工具脚本、MIT 许可文本。包 `com.alibaba.cloud.ai.studio.generator.*`。`GeneratorLayeringTest` 机械检查 core 不得 import admin 与 Spring（已做负向验证：清空允许清单后它确实失败）。
+  - `docs/`——设计、计划、分析、参考资料、数据库导出样例、资源目录。
+  - `.superpowers/sdd/…`——台账（未纳入版本控制，**今后以这里的为准**）。
+  - `generator-integration/`——**尚未创建**，由计划 V 建立（依赖 admin core，放真实引擎校验）。
+- 在 admin 的 `pom.xml` 的 `<modules>` 里加了一行；没有把本模块加为 server-start 的依赖。
+- 构建命令一律在 fork 的 `spring-ai-alibaba-admin/` 目录下执行：`mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`。**Maven 参数直接写在命令里，不经 shell 变量、不套函数**（zsh 不会按空格拆分变量，今天因此三次得到"退出码 0 但测试没跑"的假成功）。
+- 迁移验收（提交 18f7cb4c4）：jsonrepair 单测 50 个 0 失败 3 跳过；黄金语料子集 330/330、26/26；全量 51 个，0 失败，3 个预期跳过。用户工作区里未提交的 15 处改动在迁移前后完全一致。
+- **许可（用户决定 2026-12-21）**：这是内部验证，暂不处理开源许可协议的问题。不修改 fork 的许可检查配置；移植文件保留 MIT 声明。以后如果要开源，再回头处理 Apache 2.0 与 MIT 的文件头并存问题。
+- 提交：`bb4a0ef05`（文档）、`22867b64e`（路线图）、`18f7cb4c4`（模块骨架 + 源码）。
 
 ## 已定的裁决（跨计划有效）
 

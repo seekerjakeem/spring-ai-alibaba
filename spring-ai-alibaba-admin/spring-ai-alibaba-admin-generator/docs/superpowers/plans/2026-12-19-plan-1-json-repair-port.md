@@ -26,7 +26,7 @@
   - `with self.context.enter(X):` → 先 `context.set(X)`，在 `finally` 里 `context.reset()`。
   - 输入文本 `self.json_str` 只能经 `JsonParser` 的这些成员访问（全部按码点计，2026-12-21 修订）：`int length()`（`len(self.json_str)`）、`String charAt(int i)`（`self.json_str[i]`，绝对下标）、`String getCharAt(int offset)`、`String slice(Integer start, Integer end)`（`self.json_str[start:end]`）、`int find(String target, int from)`（`self.json_str.find(target, from)`，找不到返回 `-1`）、`void replaceJsonStr(String s)`（`self.json_str = …`——`_split_object_on_duplicate_key`、`_repair_empty_object_result` 改写输入时必须走它，它会重建码点表；`jsonStr` 字段是私有的）。禁止在别处读取输入文本，禁止用 `String.length()` / `charAt` / `substring` / `indexOf` 计算与游标有关的下标。Python 的负下标回绕（`self.json_str[-1]`）原版从不依赖，移植一律按越界处理（`null`）。
 - 每个移植的类和方法都要有 Javadoc 注明来源：`@see <python 文件名>:<起止行> <python 函数名>`。
-- `jsonrepair` 包内每个源文件头部保留 json-repair 的 MIT 版权声明，声明文字逐字取自 `docs/reference/json-repair-0.60.1/json_repair-0.60.1.dist-info/licenses/LICENSE` 的版权行；另把该 LICENSE 的**全文**原样放在仓库根的 `LICENSES/json-repair-0.60.1.txt`（MIT 要求随附许可全文）。
+- `jsonrepair` 包内每个源文件头部保留 json-repair 的 MIT 版权声明，声明文字逐字取自 `docs/reference/json-repair-0.60.1/json_repair-0.60.1.dist-info/licenses/LICENSE` 的版权行；另把该 LICENSE 的**全文**原样放在仓库根的 `generator-core/LICENSES/json-repair-0.60.1.txt`（MIT 要求随附许可全文）。
 - 空字符安全：`getCharAt()` 越界返回 `null`，所以 `PyStr.isSpace` / `isDigit` / `isAlpha` / `isAlNum` 对 `null` 一律返回 `false`（Python 对"没有字符"的等价物是 `""`，各 `is…()` 为假）；判断字符是否属于 `STRING_DELIMITERS` 等集合时先判 `null`（Python 的 `None in [...]` 为假）。
 - 不引入新的第三方依赖；不改 `com.alibaba.cloud.ai.studio.generator` 下的其它包。
 - 构建与测试一律离线：`mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest=<类名> -Dsurefire.failIfNoSpecifiedTests=false`。
@@ -35,12 +35,12 @@
 
 ## 黄金语料回放（各任务共用的验收手段）
 
-- 语料：`generator-core/src/test/resources/jsonrepair/golden.json`，2023 条记录（末尾 45 条是含非 BMP 字符的用例，`i` ≥ 1978，见生成脚本的 `ASTRAL` 列表；它们钉住码点模型——数字后接非 BMP 字母、裸值、裸键、非 BMP 字符之后的前瞻。新增用例一律追加在末尾，已有的 `i` 不变）：`{i, input, output | error | output_error, shape}`。`output` 是原版 `loads()` 结果经 `json.dumps(ensure_ascii=True, allow_nan=True)` 的文本；`shape` 是类型签名（`int` / `float` / `str` / `bool` / `null` / `dict{…}` / `list[…]`）。生成脚本 `tools/gen_json_repair_golden.py`。
+- 语料：`generator-core/src/test/resources/jsonrepair/golden.json`，2023 条记录（末尾 45 条是含非 BMP 字符的用例，`i` ≥ 1978，见生成脚本的 `ASTRAL` 列表；它们钉住码点模型——数字后接非 BMP 字母、裸值、裸键、非 BMP 字符之后的前瞻。新增用例一律追加在末尾，已有的 `i` 不变）：`{i, input, output | error | output_error, shape}`。`output` 是原版 `loads()` 结果经 `json.dumps(ensure_ascii=True, allow_nan=True)` 的文本；`shape` 是类型签名（`int` / `float` / `str` / `bool` / `null` / `dict{…}` / `list[…]`）。生成脚本 `generator-core/tools/gen_json_repair_golden.py`。
 - 回放测试 `JsonRepairGoldenTest`（任务 1 建立，后续任务只换过滤条件）：系统属性 `golden.filter`（正则，**整体匹配** `input`，即 `Matcher.matches()` 语义）选择用例；未指定时**不过滤**（`GoldenCases.load(null)`）——不能写成默认 `".*"`：Java 的 `.` 不匹配换行，`".*"` 在整体匹配下会悄悄漏掉 163 条含换行的用例（`GoldenCasesTest` 钉住这一点）。
 - **移植完成前，不带过滤式的默认构建必须保持绿色**：`GoldenCases.PORT_COMPLETE` 是一个 `public static final boolean`（任务 1 置 `false`，任务 5 置 `true`）。未指定 `golden.filter` 且该常量为 `false` 时，`JsonRepairGoldenTest` 用 `Assumptions.assumeTrue(GoldenCases.PORT_COMPLETE, "json-repair port not complete yet; pass -Dgolden.filter=<regex> to replay a subset")` 跳过；指定了过滤式时照常回放。断言：`JsonRepair.loads(input)` 序列化后的 JSON 树与 `output` 的 JSON 树相等（数值按值比较，`NaN` 与 `NaN` 视为相等）；`error` 非空的记录必须抛 `JsonRepairException`。
 - 各任务必须通过的用例数（2026-12-21 用扩充后的语料和 Java 正则引擎重新统计）：任务 1 → 330；任务 2 → 26；任务 3 → 39；任务 4 → 628；任务 5 → 2023。
 - 各任务过滤式的含义（靠"输入里有没有某类字符"圈定本任务能解析的范围；任务 3、4 的子集已用原版插桩核对，不会走到尚未移植的解析器）：任务 1 = 没有任何结构字符的输入；任务 2 = 只含数字与注释字符的输入；任务 3 = 数组与元组，且**全文没有字母**（`\p{L}`，含非 BMP 字母）——数组里的裸词和 `true` / `false` / `null` 字面量在原版里都走 `parse_string`，任务 3 移植不到（原过滤式圈出的 41 条里有 6 条属于这种，如 `[true, false, null]`、`[foo, [bar]`）；任务 4 = 没有 `{`、`}`、`:` 的输入（628 条没有一条走到 `parse_object`）。
-- **差分模糊测试**（任务 3 建立，此后每个任务收尾前都跑）：`tools/fuzz_json_repair.py` 随机生成输入，原版与移植各跑一遍逐条比较；任务 3、4、5 各 20 万条，任务 6 收尾 50 万条，不一致必须为 0（或逐条说明为原版不可移植的行为并经控制者裁决）。字符池必须含非 BMP 字符——黄金语料原先的盲区正是这一类。
+- **差分模糊测试**（任务 3 建立，此后每个任务收尾前都跑）：`generator-core/tools/fuzz_json_repair.py` 随机生成输入，原版与移植各跑一遍逐条比较；任务 3、4、5 各 20 万条，任务 6 收尾 50 万条，不一致必须为 0（或逐条说明为原版不可移植的行为并经控制者裁决）。字符池必须含非 BMP 字符——黄金语料原先的盲区正是这一类。
 
 ## Review Focus
 
@@ -368,7 +368,7 @@ git commit -m "feat(admin): port number, comment and boolean/null parsing"
 - Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/{ArrayParser,ParenthesizedParser}.java`
 - Modify: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/JsonParser.java`（`parseArray()` / `parseArray(char)` / `parseParenthesized` 及两个判定方法接到实现）
 - Test: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/{ArrayParserTest,ParenthesizedParserTest}.java`
-- Create: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/FuzzRunner.java`（测试源集里的批处理入口，不是测试）与 `tools/fuzz_json_repair.py`（差分模糊测试，见上文"差分模糊测试"）
+- Create: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/FuzzRunner.java`（测试源集里的批处理入口，不是测试）与 `generator-core/tools/fuzz_json_repair.py`（差分模糊测试，见上文"差分模糊测试"）
 
 **Interfaces:**
 - Consumes: 任务 1、2。
@@ -377,7 +377,7 @@ git commit -m "feat(admin): port number, comment and boolean/null parsing"
 - [ ] **Step 0: 差分模糊测试工具（先做，本任务和后面每个任务收尾前都用它）**
 
 - `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/FuzzRunner.java`：`main(String[] args)`，`args[0]` 输入文件、`args[1]` 输出文件。输入文件每行是一条 `json.dumps(input, ensure_ascii=True)`（纯 ASCII）；逐行用 Jackson 还原成 `String`，调 `JsonRepair.loads(input, true)`，每行输出一条制表符分隔的结果：`V<TAB>shape<TAB>json`（`shape` 与黄金语料的 `shape()` 同一格式，由 `PyObj` 的类型判断给出；`json` 是 Jackson 写出的 JSON 文本，非 ASCII 一律转义成 `\uXXXX`，`NaN` / `Infinity` 原样输出），或 `E<TAB>异常简名`。
-- `tools/fuzz_json_repair.py <json_repair 包的上级目录> <迭代次数> <随机种子> <工作目录>`：从仓库根目录运行。按下面的字符池随机拼输入（长度 0–40；三成概率从黄金语料里随机取一条输入截断或拼接），去重后写成输入文件；调 `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q exec:java -Dexec.mainClass=com.alibaba.cloud.ai.studio.generator.jsonrepair.FuzzRunner -Dexec.classpathScope=test -Dexec.args="<输入文件> <输出文件>"`（exec 插件离线不可用时，改用 `java -cp target/classes:target/test-classes:<jackson 的三个 jar>` 直接运行，jar 从 `~/.m2` 里找，把实际用法写进脚本头注释）；与原版 `loads(input, skip_json_loads=True)` 逐条比较（类型与值都相同才算一致，`NaN` 与 `NaN` 视为相等；移植抛 `UnsupportedOperationException` 的记为"尚未移植"，不计入不一致）。输出一行摘要 `generated=… unique=… not_ported=… mismatches=…`，前 50 条不一致写入 `<工作目录>/mismatches.txt`。
+- `generator-core/tools/fuzz_json_repair.py <json_repair 包的上级目录> <迭代次数> <随机种子> <工作目录>`：从仓库根目录运行。按下面的字符池随机拼输入（长度 0–40；三成概率从黄金语料里随机取一条输入截断或拼接），去重后写成输入文件；调 `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q exec:java -Dexec.mainClass=com.alibaba.cloud.ai.studio.generator.jsonrepair.FuzzRunner -Dexec.classpathScope=test -Dexec.args="<输入文件> <输出文件>"`（exec 插件离线不可用时，改用 `java -cp target/classes:target/test-classes:<jackson 的三个 jar>` 直接运行，jar 从 `~/.m2` 里找，把实际用法写进脚本头注释）；与原版 `loads(input, skip_json_loads=True)` 逐条比较（类型与值都相同才算一致，`NaN` 与 `NaN` 视为相等；移植抛 `UnsupportedOperationException` 的记为"尚未移植"，不计入不一致）。输出一行摘要 `generated=… unique=… not_ported=… mismatches=…`，前 50 条不一致写入 `<工作目录>/mismatches.txt`。
 - 字符池必须包含：结构字符 `{}[],:`、引号、反斜杠、`#` / `//` / `/*`、空白（空格、换行、制表、` `、` `）、ASCII 字母数字与 `-.eE+_/`、BMP 非 ASCII（`é`、`中`、`¹`、`²`、`٣`）、**非 BMP**（`𝐀` U+1D400、`𝟏` U+1D7CF、`𠀀` U+20000、`😀` U+1F600）、控制字符（`\u0000`、`\u001f`）。
 - 本任务跑 20 万条：不一致必须是 0（有不一致就逐条用原版复核、修实现；确属原版不可移植的行为，停下来报告）。
 
