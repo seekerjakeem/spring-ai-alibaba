@@ -1,0 +1,176 @@
+{
+ "_note": "Exported read-only from the local admin DB on 2026-12-20 (tools/export_workspace_resources.sql); no credentials. document_count comes from admin.document (knowledge_base.total_docs is not maintained). MCP tool names and parameters are not stored in the DB: only tools already seen in a saved workflow are listed under 'tools' (without a 'parameters' field, which means unknown); every configured MCP server is listed under 'mcp_servers' for reference.",
+ "models": [
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen-max",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen-max-latest",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen-plus",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen-plus-latest",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen-turbo",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen-turbo-latest",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen3-235b-a22b",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen3-30b-a3b",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen3-32b",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen3-14b",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen3-8b",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen3-4b",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen3-1.7b",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen3-0.6b",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen-vl-max",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwen-vl-plus",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qvq-max",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "qwq-plus",
+   "mode": "chat"
+  },
+  {
+   "provider": "Tongyi",
+   "model_id": "deepseek-r1",
+   "mode": "chat"
+  },
+  {
+   "provider": "9ec8c04a",
+   "model_id": "GLM-5.3-Flash",
+   "mode": "chat"
+  }
+ ],
+ "knowledge_bases": [
+  {
+   "kb_id": "2133384050470051841",
+   "name": "Regulations",
+   "description": "公司规章制度",
+   "document_count": 5
+  }
+ ],
+ "tools": [
+  {
+   "provider_type": "plugin",
+   "provider_name": "2133403477659926529",
+   "tool_id": "2133405915569766401",
+   "tool_name": "getPoem",
+   "tool_label": "getPoem",
+   "description": "获取一句随机古诗词,返回诗句内容(content)、出处诗名(origin)、作者(author)与分类(category)",
+   "parameters": [
+    {
+     "key": "encode",
+     "type": "String",
+     "required": false,
+     "desc": ""
+    }
+   ],
+   "outputs": [
+    {
+     "key": "content",
+     "type": "String"
+    },
+    {
+     "key": "origin",
+     "type": "String"
+    },
+    {
+     "key": "author",
+     "type": "String"
+    },
+    {
+     "key": "category",
+     "type": "String"
+    }
+   ]
+  },
+  {
+   "provider_type": "mcp",
+   "provider_name": "2133383258358964226",
+   "server_name": "Search",
+   "tool_name": "bing_search",
+   "tool_label": "Search",
+   "description": "查询工具",
+   "outputs": [
+    {
+     "key": "output",
+     "type": "String"
+    }
+   ]
+  }
+ ],
+ "mcp_servers": [
+  {
+   "server_code": "2133380047921242114",
+   "name": "qcc-risk",
+   "description": "企查查MCP"
+  },
+  {
+   "server_code": "2133383258358964226",
+   "name": "Search",
+   "description": "查询工具"
+  }
+ ],
+ "app_components": []
+}
