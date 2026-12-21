@@ -373,18 +373,12 @@ git commit -m "feat(admin): port number, comment and boolean/null parsing"
 - Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/{ArrayParser,ParenthesizedParser}.java`
 - Modify: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/JsonParser.java`（`parseArray()` / `parseArray(char)` / `parseParenthesized` 及两个判定方法接到实现）
 - Test: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/{ArrayParserTest,ParenthesizedParserTest}.java`
-- Create: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/FuzzRunner.java`（测试源集里的批处理入口，不是测试）与 `generator-core/tools/fuzz_json_repair.py`（差分模糊测试，见上文"差分模糊测试"）
 
 **Interfaces:**
 - Consumes: 任务 1、2。
 - Produces: `ArrayParser.parse(JsonParser self, char closingDelimiter) -> List<Object>`；`ParenthesizedParser.isExplicitTuple(JsonParser) -> boolean`；`ParenthesizedParser.topLevelCanStartValue(JsonParser) -> boolean`。
 
-- [ ] **Step 0: 差分模糊测试工具（先做，本任务和后面每个任务收尾前都用它）**
-
-- `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/FuzzRunner.java`：`main(String[] args)`，`args[0]` 输入文件、`args[1]` 输出文件。输入文件每行是一条 `json.dumps(input, ensure_ascii=True)`（纯 ASCII）；逐行用 Jackson 还原成 `String`，调 `JsonRepair.loads(input, true)`，每行输出一条制表符分隔的结果：`V<TAB>shape<TAB>json`（`shape` 与黄金语料的 `shape()` 同一格式，由 `PyObj` 的类型判断给出；`json` 是 Jackson 写出的 JSON 文本，非 ASCII 一律转义成 `\uXXXX`，`NaN` / `Infinity` 原样输出），或 `E<TAB>异常简名`。
-- `generator-core/tools/fuzz_json_repair.py <json_repair 包的上级目录> <迭代次数> <随机种子> <工作目录>`：从仓库根目录运行。按下面的字符池随机拼输入（长度 0–40；三成概率从黄金语料里随机取一条输入截断或拼接），去重后写成输入文件；调 `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q exec:java -Dexec.mainClass=com.alibaba.cloud.ai.studio.generator.jsonrepair.FuzzRunner -Dexec.classpathScope=test -Dexec.args="<输入文件> <输出文件>"`（exec 插件离线不可用时，改用 `java -cp target/classes:target/test-classes:<jackson 的三个 jar>` 直接运行，jar 从 `~/.m2` 里找，把实际用法写进脚本头注释）；与原版 `loads(input, skip_json_loads=True)` 逐条比较（类型与值都相同才算一致，`NaN` 与 `NaN` 视为相等；移植抛 `UnsupportedOperationException` 的记为"尚未移植"，不计入不一致）。输出一行摘要 `generated=… unique=… not_ported=… mismatches=…`，前 50 条不一致写入 `<工作目录>/mismatches.txt`。
-- 字符池必须包含：结构字符 `{}[],:`、引号、反斜杠、`#` / `//` / `/*`、空白（空格、换行、制表、` `、` `）、ASCII 字母数字与 `-.eE+_/`、BMP 非 ASCII（`é`、`中`、`¹`、`²`、`٣`）、**非 BMP**（`𝐀` U+1D400、`𝟏` U+1D7CF、`𠀀` U+20000、`😀` U+1F600）、控制字符（`\u0000`、`\u001f`）。
-- 本任务跑 20 万条：不一致必须是 0（有不一致就逐条用原版复核、修实现；确属原版不可移植的行为，停下来报告）。
+- [ ] **Step 0: 差分模糊测试工具不在本任务里**（2026-12-21 调整）：它单独成为下面的"任务 3b"。本任务只做数组与括号的解析。
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -445,7 +439,7 @@ Expected: 失败（占位异常）。
 - [ ] **Step 4: 运行测试与黄金子集确认通过**
 
 Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='ArrayParserTest,ParenthesizedParserTest,JsonRepairGoldenTest' -Dsurefire.failIfNoSpecifiedTests=false -Dgolden.ids='58,86,94,141,142,158,160,166,167,171,172,173,195,201,237,256,261,412,416,417,419,420,421,422,432,435,437,439,455,576,582,585,586,587,801,827,884,897,966,1016,1018,1020,1021,1035,1036,1069,1075,1077,1078,1094,1428,1429,1430,1431,1432,1433,1980,1981,1989,1990,2010'`
-Expected: 单测全过（`groupedBareWordUnwraps` 仍为 `@Disabled`）；黄金子集 **61 条全过**（含 5 条非 BMP 用例；数组与元组里的数字第一次经黄金语料覆盖到 `NumberParser`——任务 2 的 26 条子集在顶层根本不会走到 `parse_number`）。实现之前这 61 条里有 51 条失败、10 条通过（后者的输入不需要解析数组，例如只有一个 `[`）。差分模糊测试 20 万条，不一致 0。
+Expected: 单测全过（`groupedBareWordUnwraps` 仍为 `@Disabled`）；黄金子集 **61 条全过**（含 5 条非 BMP 用例；数组与元组里的数字第一次经黄金语料覆盖到 `NumberParser`——任务 2 的 26 条子集在顶层根本不会走到 `parse_number`）。实现之前这 61 条里有 51 条失败、10 条通过（后者的输入不需要解析数组，例如只有一个 `[`）。两个测试类共 7 个用例：6 个通过、1 个跳过（`groupedBareWordUnwraps`）。差分模糊测试在任务 3b 里做。
 
 - [ ] **Step 5: 提交**
 
@@ -453,6 +447,26 @@ Expected: 单测全过（`groupedBareWordUnwraps` 仍为 `@Disabled`）；黄金
 git add generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/jsonrepair generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/jsonrepair
 git commit -m "feat(admin): port array and parenthesized parsing"
 ```
+
+---
+
+### 任务 3b：差分模糊测试工具
+
+2026-12-21 从任务 3 中拆出：任务 3 只做解析，本任务只做工具。放在任务 3 之后、任务 4 之前；从任务 4 起，每个任务收尾前都用它跑一次。
+
+**Files:**
+- Create: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/FuzzRunner.java`（测试源集里的批处理入口，不是测试）与 `generator-core/tools/fuzz_json_repair.py`（差分模糊测试）
+
+**Interfaces:**
+- Consumes: `JsonRepair.loads(input, true)`、`PyObj` 的类型判断。
+- Produces: `FuzzRunner.main(String[] args)`（`args[0]` 输入文件、`args[1]` 输出文件）；脚本 `tools/fuzz_json_repair.py <json_repair 包的上级目录> <迭代次数> <随机种子> <工作目录>`。
+
+- [ ] **Step 1: `FuzzRunner`**。输入文件每行是一条 `json.dumps(input, ensure_ascii=True)`（纯 ASCII）；逐行用 Jackson 还原成 `String`，调 `JsonRepair.loads(input, true)`；每行输出一条制表符分隔的结果：`V<TAB>shape<TAB>json`（`shape` 与黄金语料的 `shape()` 同一格式；`json` 由 Jackson 写出，非 ASCII 一律转义成 `\uXXXX`，`NaN` / `Infinity` 原样输出），或 `E<TAB>异常简名`。移植抛 `UnsupportedOperationException` 的记为 `E<TAB>UnsupportedOperationException`。
+- [ ] **Step 2: `fuzz_json_repair.py`**。按下面的字符池随机拼输入（长度 0–40；三成概率从黄金语料里随机取一条输入截断或拼接），去重后写成输入文件；运行 `FuzzRunner`；与原版 `loads(input, skip_json_loads=True)` 逐条比较（类型与值都相同才算一致，`NaN` 与 `NaN` 视为相等；移植抛 `UnsupportedOperationException` 的记为"尚未移植"，不计入不一致）。输出一行摘要 `generated=… unique=… not_ported=… mismatches=…`，前 50 条不一致写入 `<工作目录>/mismatches.txt`。
+- 字符池必须包含：结构字符 `{}[],:`、引号、反斜杠、`#` / `//` / `/*`、空白（空格、换行、制表、`\u00a0`、`\u2028`）、ASCII 字母数字与 `-.eE+_/`、BMP 非 ASCII（`é`、`中`、`¹`、`²`、`٣`）、**非 BMP**（`𝐀` U+1D400、`𝟏` U+1D7CF、`𠀀` U+20000、`😀` U+1F600）、控制字符（`\u0000`、`\u001f`）。
+- [ ] **Step 3: 运行方式**。脚本优先用 `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q exec:java -Dexec.mainClass=com.alibaba.cloud.ai.studio.generator.jsonrepair.FuzzRunner -Dexec.classpathScope=test -Dexec.args="<输入文件> <输出文件>"`；exec 插件离线不可用时改用 `java -cp <classes>:<test-classes>:<jackson 的三个 jar>` 直接运行。**实际使用的方式和类路径的取法写进脚本开头的注释**，并在报告里给出证据。
+- [ ] **Step 4: 本任务的验收**。任务 3 完成后能完整解析的输入只占一部分：子集之外的大多数输入还会抛 `UnsupportedOperationException`，它们都记为"尚未移植"。本任务只要求工具能跑通并给出摘要：跑 2 万条，摘要行的四个数字之和等于去重后的输入数；`mismatches.txt` 为空或其中的每一条都已逐条用原版复核过。从任务 4 起，不一致必须为 0。
+- [ ] **Step 5: 提交** `git commit -m "feat(admin): add a differential fuzz tool for the json-repair port"`。
 
 ---
 
@@ -537,7 +551,7 @@ Expected: 失败（占位异常）。
 - [ ] **Step 4: 运行测试与黄金子集确认通过**
 
 Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='StringParserTest,BooleanOrNullParserTest,JsonRepairGoldenTest' -Dsurefire.failIfNoSpecifiedTests=false -Dgolden.ids='58,86,94,141,142,143,144,145,148,156,158,160,164,166,167,169,171,172,173,174,175,176,181,192,195,201,202,207,215,223,237,247,256,261,267,412,415,416,417,418,419,420,421,422,423,425,429,432,433,434,435,436,437,438,439,455,576,577,578,580,581,582,583,585,586,587,797,800,801,807,825,827,828,829,884,889,890,891,892,893,897,966,986,988,1016,1018,1020,1021,1034,1035,1036,1061,1069,1075,1077,1078,1094,1428,1429,1430,1431,1432,1433,1978,1979,1980,1981,1984,1985,1986,1987,1988,1989,1990,1994,1995,2000,2008,2009,2010,2013,2021'`
-Expected: 单测全过（`codeFenceIsUnwrapped` 仍为 `@Disabled`）；黄金子集 **122 条全过**（其中 19 条含非 BMP 字符；子集按原版实际走到的解析器统计，见上文"子集按编号选择"）；差分模糊测试 20 万条，不一致 0。
+Expected: 单测全过（`codeFenceIsUnwrapped` 仍为 `@Disabled`）；黄金子集 **122 条全过**（其中 19 条含非 BMP 字符；子集按原版实际走到的解析器统计，见上文"子集按编号选择"）。差分模糊测试在任务 3b 建立之后，每个任务收尾前都跑一次，不一致必须为 0。
 
 - [ ] **Step 4b: 重写异常包装的用例**
 
