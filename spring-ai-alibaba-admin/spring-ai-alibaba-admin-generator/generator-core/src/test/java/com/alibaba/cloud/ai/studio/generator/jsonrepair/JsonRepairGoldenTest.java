@@ -33,6 +33,12 @@ public class JsonRepairGoldenTest {
 	private static final String FILTER_PROPERTY = "golden.filter";
 
 	/**
+	 * 选择用例的系统属性：逗号分隔的用例编号。设置时优先于 {@link #FILTER_PROPERTY}。
+	 * 各任务的黄金子集用它在原版上插桩统计后按编号回放。
+	 */
+	private static final String IDS_PROPERTY = "golden.ids";
+
+	/**
 	 * 闸门关闭（{@link GoldenCases#PORT_COMPLETE} 为 false）且不带过滤式时，工厂方法只送出这一个占位用例，
 	 * 让测试方法被调用一次并在里面 assume 跳过，于是跳过在测试摘要里计成 1 个 skipped。
 	 * 不能把 assume 写在 @MethodSource 方法里：那只会让参数化容器中止，surefire 摘要显示
@@ -52,11 +58,31 @@ public class JsonRepairGoldenTest {
 	static Stream<GoldenCases.GoldenCase> cases() {
 		// 不带过滤式（filter 为 null，不过滤）：移植完成后回放全量；完成前只送出占位用例，由测试方法 assume 跳过。
 		// 带过滤式：照常回放选中的子集
+		String ids = System.getProperty(IDS_PROPERTY);
+		if (ids != null && !ids.isBlank()) {
+			// 按编号选择：各任务的子集是在原版上逐条插桩统计出来的，用编号回放比用正则按字符形状圈定可靠
+			return GoldenCases.loadByIds(parseIds(ids, IDS_PROPERTY)).stream();
+		}
 		String filter = System.getProperty(FILTER_PROPERTY);
 		if (filter == null && !GoldenCases.PORT_COMPLETE) {
 			return Stream.of(SKIPPED_CASE);
 		}
 		return GoldenCases.load(filter).stream();
+	}
+
+	/**
+	 * 解析 {@code golden.ids}：逗号分隔的用例编号，允许空白；不是整数时直接报错，不让一个写错的编号悄悄选中零条用例
+	 * （选中零条时测试摘要显示 Tests run: 0，看起来和通过一样）。
+	 */
+	private static int[] parseIds(String ids, String property) {
+		return java.util.Arrays.stream(ids.split(",")).map(String::strip).filter(s -> !s.isEmpty()).mapToInt(s -> {
+			try {
+				return Integer.parseInt(s);
+			}
+			catch (NumberFormatException e) {
+				throw new IllegalArgumentException("-" + property + " must be comma-separated integers, but was: " + ids, e);
+			}
+		}).toArray();
 	}
 
 	// 显示名模式按 MessageFormat 解析，占位符只能写 {0} 这样的参数序号，不能写 {0.i} 取字段（会报

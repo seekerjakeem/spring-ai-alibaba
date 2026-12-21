@@ -44,4 +44,26 @@ class GoldenCasesTest {
 		assertEquals(empty, GoldenCases.load("^$").size());
 	}
 
+	// 按编号选择：各任务用"原版实际走到了哪些解析器"来确定自己的黄金子集，把编号列出来，比用正则表达式按字符形状圈定可靠
+	@Test
+	void selectingByIdsReturnsExactlyThoseCasesInIdOrder() {
+		List<GoldenCases.GoldenCase> all = GoldenCases.load(null);
+		// 前提：这三个编号在语料里
+		assertTrue(all.stream().anyMatch(c -> c.i() == 58));
+		assertTrue(all.stream().anyMatch(c -> c.i() == 1075));
+		assertTrue(all.stream().anyMatch(c -> c.i() == 94));
+
+		List<Integer> picked = GoldenCases.loadByIds(new int[] { 1075, 58, 94 }).stream().map(GoldenCases.GoldenCase::i).toList();
+		// 选中的恰好是这些编号，并按编号升序（与传入顺序无关）
+		assertEquals(List.of(58, 94, 1075), picked);
+		// 选中的用例内容与整份语料里同一编号的用例一致
+		GoldenCases.GoldenCase fromAll = all.stream().filter(c -> c.i() == 58).findFirst().orElseThrow();
+		GoldenCases.GoldenCase pickedCase = GoldenCases.loadByIds(new int[] { 58 }).get(0);
+		assertEquals(fromAll.input(), pickedCase.input());
+		assertEquals(fromAll.output(), pickedCase.output());
+		// 语料里不存在的编号被忽略，不报错也不凭空造出用例
+		assertTrue(GoldenCases.loadByIds(new int[] { 999999 }).isEmpty());
+		assertTrue(GoldenCases.loadByIds(new int[0]).isEmpty());
+	}
+
 }

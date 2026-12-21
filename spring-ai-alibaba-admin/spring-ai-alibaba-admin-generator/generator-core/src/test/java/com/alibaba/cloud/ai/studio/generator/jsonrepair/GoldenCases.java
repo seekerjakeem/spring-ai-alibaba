@@ -5,7 +5,9 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -44,6 +46,24 @@ final class GoldenCases {
 	}
 
 	private GoldenCases() {
+	}
+
+	/**
+	 * 按编号选择用例，按 {@code i} 升序返回；语料里不存在的编号被忽略。
+	 *
+	 * <p>
+	 * 各任务用它来确定自己的黄金子集：子集里的用例是"原版对它们只走到已经移植的解析器"的那些。
+	 * 这个集合是在原版上逐条插桩统计出来的（记录每个解析器的入口），不是按输入的字符形状用正则猜的：
+	 * 字符形状相同的输入可能走到不同的解析器，按字符筛选既会放进不该进的，也会漏掉该进的。
+	 * @param ids 要选中的用例编号
+	 * @return 选中的用例，按编号升序
+	 */
+	static List<GoldenCase> loadByIds(int[] ids) {
+		Set<Integer> wanted = new HashSet<>();
+		for (int id : ids) {
+			wanted.add(id);
+		}
+		return load(null).stream().filter(c -> wanted.contains(c.i())).toList();
 	}
 
 	/**
