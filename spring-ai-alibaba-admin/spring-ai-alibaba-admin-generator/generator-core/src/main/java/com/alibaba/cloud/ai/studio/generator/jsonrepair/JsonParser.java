@@ -15,8 +15,8 @@ import java.util.Set;
  *
  * <p>
  * 只移植 {@code loads()} 走到的路径：schema、strict、stream_stable 与日志相关的分支都已删去，其余控制流与语句顺序照原版。
- * 数字与注释的解析已经接到 {@link NumberParser} 与 {@link CommentParser}；
- * 字符串、数组、对象、括号这几种值的解析方法目前是占位（抛 {@link UnsupportedOperationException}），
+ * 数字、注释、数组与括号的解析已经接到 {@link NumberParser}、{@link CommentParser}、{@link ArrayParser} 与 {@link ParenthesizedParser}；
+ * 字符串与对象这两种值的解析方法目前是占位（抛 {@link UnsupportedOperationException}），
  * 由后续任务接到各自的解析器。
  *
  * <p>
@@ -354,19 +354,21 @@ final class JsonParser {
 	}
 
 	/**
-	 * 解析数组值，右定界符为 ']'（原版 closing_delimiter 的默认值）。尚未移植。
+	 * 解析数组值，右定界符为 ']'（原版 closing_delimiter 的默认值）；实现见 {@link ArrayParser}。
 	 * @see json_parser.py:22-28 parse_array
+	 * @see parse_array.py:41-112 parse_array
 	 */
 	List<Object> parseArray() {
-		throw new UnsupportedOperationException("not ported yet");
+		return ArrayParser.parse(this, ']');
 	}
 
 	/**
-	 * 解析数组值，右定界符由调用方给出（括号元组用 ')'）。尚未移植。
+	 * 解析数组值，右定界符由调用方给出（括号元组用 ')'）；实现见 {@link ArrayParser}。
 	 * @see json_parser.py:22-28 parse_array
+	 * @see parse_array.py:41-112 parse_array
 	 */
 	List<Object> parseArray(char closingDelimiter) {
-		throw new UnsupportedOperationException("not ported yet");
+		return ArrayParser.parse(this, closingDelimiter);
 	}
 
 	/**
@@ -378,30 +380,33 @@ final class JsonParser {
 	}
 
 	/**
-	 * 当前的 '(' 是否开始一个显式的 Python 元组字面量（空括号算元组，(1) 这样的单个分组值不算）。
-	 * 尚未移植，暂返回 false。
+	 * 当前的 '(' 是否开始一个显式的 Python 元组字面量（空括号算元组，(1) 这样的单个分组值不算）；实现见 {@link ParenthesizedParser}。
 	 * @see json_parser.py:293-294 parenthesized_is_explicit_tuple
 	 * @see parser_parenthesized.py:9-79 parenthesized_is_explicit_tuple
 	 */
 	boolean parenthesizedIsExplicitTuple() {
-		return false;
+		return ParenthesizedParser.isExplicitTuple(this);
 	}
 
 	/**
-	 * 顶层的 '(' 看起来是独立的值而不是行内说明时返回真。尚未移植，暂返回 false。
+	 * 顶层的 '(' 看起来是独立的值而不是行内说明时返回真；实现见 {@link ParenthesizedParser}。
 	 * @see json_parser.py:296-297 top_level_parenthesized_can_start_value
 	 * @see parser_parenthesized.py:82-168 top_level_parenthesized_can_start_value
 	 */
 	boolean topLevelParenthesizedCanStartValue() {
-		return false;
+		return ParenthesizedParser.topLevelCanStartValue(this);
 	}
 
 	/**
-	 * 解析括号：按 ')' 为右定界符解析数组；是显式元组或元素数不为 1 时返回数组，否则返回唯一的那个元素。尚未移植。
+	 * 解析括号：按 ')' 为右定界符解析数组；是显式元组或元素数不为 1 时返回数组，否则返回唯一的那个元素。
+	 * 原版的 schema、path 参数只服务于 schema 路径，删去。
 	 * @see json_parser.py:299-309 parse_parenthesized
 	 */
 	Object parseParenthesized() {
-		throw new UnsupportedOperationException("not ported yet");
+		boolean explicitTuple = this.parenthesizedIsExplicitTuple();
+		this.index++;
+		List<Object> values = this.parseArray(')');
+		return explicitTuple || values.size() != 1 ? values : values.get(0);
 	}
 
 	/**
