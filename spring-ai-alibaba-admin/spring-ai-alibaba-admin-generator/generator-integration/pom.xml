@@ -57,6 +57,11 @@
 
     <build>
         <testResources>
+            <!-- 模块自己的测试资源（例如真实执行冒烟测试用的 minimal-workflow.json）。
+                 Maven 的规则：一旦显式声明了任何 testResource，默认的 src/test/resources 就不再自动包含，所以必须在这里补上 -->
+            <testResource>
+                <directory>src/test/resources</directory>
+            </testResource>
             <!-- 从本地 admin 数据库导出的真实配置（docs/admin-db-snapshot/application_version/<id>.json），
                  放到测试类路径的 admin-db-snapshot/ 下供校准测试读取；不过滤、不改内容 -->
             <testResource>

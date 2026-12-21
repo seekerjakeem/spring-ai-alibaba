@@ -1,0 +1,45 @@
+{
+  "nodes": [
+    {
+      "id": "Start_abcd",
+      "type": "Start",
+      "config": {
+        "input_params": [],
+        "output_params": [],
+        "node_param": {}
+      }
+    },
+    {
+      "id": "End_abcd",
+      "type": "End",
+      "config": {
+        "input_params": [],
+        "output_params": [],
+        "node_param": {
+          "output_type": "text",
+          "text_template": "echo: ${sys.query}",
+          "json_params": [],
+          "stream_switch": false
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "Start_abcd-Start_abcd-End_abcd-End_abcd",
+      "source": "Start_abcd",
+      "source_handle": "Start_abcd",
+      "target": "End_abcd",
+      "target_handle": "End_abcd"
+    }
+  ],
+  "global_config": {
+    "history_config": {
+      "history_max_round": 5,
+      "history_switch": false
+    },
+    "variable_config": {
+      "conversation_params": []
+    }
+  }
+}

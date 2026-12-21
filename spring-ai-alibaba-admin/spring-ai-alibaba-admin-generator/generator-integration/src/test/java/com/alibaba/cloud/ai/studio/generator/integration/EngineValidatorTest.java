@@ -103,8 +103,23 @@ class EngineValidatorTest {
 		String error = r.errors().get(0);
 		assertTrue(error.endsWith("出错字段：nodes[0].config.input_params"), () -> "should end with the field path: " + error);
 		assertFalse(error.contains("SECRET-MARKER-VALUE"), "must not echo config values: " + error);
-		// 去掉了开头的异常类名前缀：消息不以 Java 类名加 ": " 开头
-		assertFalse(error.matches("[\\w.$]+: .*"), "must not start with an exception class name: " + error);
+		// 去掉了开头的异常类名前缀：前缀之后的部分不以 Java 类名加 ": " 开头
+		String body = error.substring("配置无法解析成 admin 的工作流配置：".length());
+		assertFalse(body.matches("[\\w.$]+: .*"), "must not start with an exception class name: " + body);
+	}
+
+	// 解析失败的信息不能带出配置里的值：字段是字符串而 admin 期望对象时，解析器会把值写进消息，这里要去掉
+	@Test
+	void parseErrorsDoNotEchoAStringValueGivenWhereAnObjectIsExpected() {
+		String config = "{\"nodes\": [{\"id\": \"Start_abcd\", \"type\": \"Start\", \"config\": {\"node_param\": {}}}], \"edges\": [], \"global_config\": \"SECRET-MARKER-VALUE\"}";
+		EngineValidationResult r = new EngineValidator().validate(config);
+		assertFalse(r.passed());
+		assertFalse(r.engineCrashed());
+		assertEquals(1, r.errors().size());
+		String error = r.errors().get(0);
+		assertFalse(error.contains("SECRET-MARKER-VALUE"), "must not echo config values: " + error);
+		assertTrue(error.contains("'(值已省略)'"), () -> "the value is replaced by a placeholder: " + error);
+		assertTrue(error.endsWith("出错字段：global_config"), () -> error);
 	}
 
 	// 没有 edges：解析会成功、随后引擎崩溃，所以由预检拦下，不交给引擎

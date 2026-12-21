@@ -192,11 +192,18 @@ public final class EngineValidator {
 	/** 去掉异常类名前缀：第一个 ": " 之前只含字母、数字、_、.、$ 时才视为类名 */
 	private static final Pattern CLASS_NAME_PREFIX = Pattern.compile("^([A-Za-z0-9_.$]+): ");
 
+	/**
+	 * 字段是字符串而 admin 期望一个对象时，Jackson 会把配置里的值原样写进消息：
+	 * {@code … deserialize from String value ('<配置里的值>')}。这里只处理这一种形态。
+	 */
+	private static final Pattern ECHOED_STRING_VALUE = Pattern.compile("(from String value \\(')[^']*(')");
+
 	private static final int MAX_PARSE_ERROR_LENGTH = 500;
 
 	/**
 	 * 把解析异常的消息整理成一条不含配置内容的错误信息：去掉异常类名前缀，合并空白，
-	 * 把末尾很长的 reference chain 换成精简的"出错字段：a[0].b"路径，超过 500 个字符则截断。
+	 * 把解析器带出的配置值换成占位符，把末尾很长的 reference chain 换成精简的"出错字段：a[0].b"路径，
+	 * 超过 500 个字符则截断。
 	 */
 	static String parseErrorMessage(Exception e) {
 		Throwable cause = e.getCause();
@@ -211,6 +218,7 @@ public final class EngineValidator {
 			message = message.substring(0, chain.start()) + message.substring(chain.end());
 		}
 		message = CLASS_NAME_PREFIX.matcher(message).replaceFirst("");
+		message = ECHOED_STRING_VALUE.matcher(message).replaceAll("$1(值已省略)$2");
 		message = message.replaceAll("\\s+", " ").trim();
 		if (path != null) {
 			message = message + " 出错字段：" + path;
