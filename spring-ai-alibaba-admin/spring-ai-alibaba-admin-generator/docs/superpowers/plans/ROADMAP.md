@@ -8,7 +8,7 @@
 
 | # | 计划 | 内容 | 状态 |
 |---|---|---|---|
-| V | `docs/superpowers/plans/2026-12-21-plan-v-real-engine-verification.md` | 真实引擎验证：迁入 fork + 三层自动验证（进程内发布校验、本地 admin 真实执行、端到端） | 执行中：任务 1、2 完成（各经独立审查）；任务 3、4 已实现并提交（`9f82f416e`），审查中，随后修一处依赖问题（接口客户端改用 Jackson）；任务 5 未开始。第一、二层已打通：手写最小工作流在本地 admin 真实运行成功 |
+| V | `docs/superpowers/plans/2026-12-21-plan-v-real-engine-verification.md` | 真实引擎验证：迁入 fork + 三层自动验证（进程内发布校验、本地 admin 真实执行、端到端） | **已完成**（2026-12-21）。前两层已打通并自动化：`EngineValidator` 进程内调用 admin 的发布校验（28 份导出配置校准：22 通过 / 4 被引擎拒绝 / 2 被预检拦下）；`AdminClient` + `RealExecutionSmokeTest` 在本地 admin 真实运行手写的最小工作流。第三层（自然语言 → 生成 → 导入运行）要等计划 4b 完成后并入计划 5 |
 | 1 | `2026-12-19-plan-1-json-repair-port.md` | json-repair 0.60.1 移植（2023 条黄金语料；6 个任务） | 执行中：任务 1、2 完成（各自通过独立审查与修复轮复审），任务 3 待派发（2026-12-21） |
 | 2 | `2026-12-20-plan-2-llm-invoke.md` | 结果类型、LLM 客户端、响应解析、调用重试与参数钳制（4 个任务） | 已写，待执行 |
 | 3 | `2026-12-20-plan-3-admin-rules.md` | admin 引擎规则：词表、id 方案、`${}` 引用语法、输出声明、分支 handle、发布校验镜像、修复集、速查片段（10 个任务） | 已写，待执行 |
