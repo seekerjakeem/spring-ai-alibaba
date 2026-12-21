@@ -15,7 +15,7 @@
 - 任务状态的取值：`executing`（进行中）、`success`、`fail`、`pause`、`stop`。成功时 `task_results[0].node_content` 是 End 节点的输出；失败时 `error_code` / `error_info` 有值。控制台调试的超时是 10 分钟，超时后状态为 `fail`、`error_info` 为 `timeout`。
 - 登录：`POST /console/v1/auth/login`，请求体 `{"username": …, "password": …}`，返回 `data.access_token`。之后的请求带请求头 `Authorization: Bearer <token>`。
 - 建应用：`POST /console/v1/apps`，请求体 `{"name": …, "type": "workflow", "config": {nodes, edges, global_config}}`。存配置：`PUT /console/v1/apps/{appId}`。删除：`DELETE /console/v1/apps/{appId}`（按 id 的软删除）。
-- 端口：admin 后端默认用 8080，当前被另一个项目的容器占用。后端用 `--server.port=18088` 启动（18088 空闲；18080 不可用，它是 Nacos 的地址）。
+- 端口：admin 后端用默认的 8080（用户 2026-12-21 停掉了占用该端口的容器 `ubuntu-learn-web`，端口已确认可用；`docker start ubuntu-learn-web` 可恢复该容器）。18080 不可用，它是 Nacos 的地址。
 
 ## Global Constraints
 
@@ -24,7 +24,7 @@
 - 不直接写数据库。所有对 admin 的写入都走接口，且只针对本工具创建的、名字带 `saagen-test-` 前缀的应用。删除只按创建时返回的 id。
 - 登录密码从环境变量 `SAAGEN_ADMIN_PASSWORD` 读取（用户名默认 `saa`，可用 `SAAGEN_ADMIN_USERNAME` 覆盖）。**不写进代码、文档、日志、提交。** 密码缺失时，需要登录的测试整体跳过（用 `Assumptions.assumeTrue`，并写明原因），不算失败。
 - 令牌只放在内存里，不落盘、不打印。任何日志和断言消息里都不得出现密码或令牌。
-- 需要 admin 后端的测试默认不运行：只有设置了 `SAAGEN_ADMIN_URL`（例如 `http://localhost:18088`）才运行，否则整体跳过。这样默认构建不需要任何服务。
+- 需要 admin 后端的测试默认不运行：只有设置了 `SAAGEN_ADMIN_URL`（例如 `http://localhost:8080`）才运行，否则整体跳过。这样默认构建不需要任何服务。
 - 断言消息里不要打印整份配置或完整响应（可能含模型配置），只打印定位需要的字段。
 - Maven 参数直接写在命令里，不经 shell 变量、不套 shell 函数。每次验证都要看到 `Tests run: N` 这一行，并与预期数字核对。
 - 提交信息用 `type(admin): …`，结尾带 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。只提交新模块目录里的文件；用户工作区里未提交的其它改动不提交、不改动。
@@ -227,7 +227,7 @@ git commit -m "feat(admin): add a command-line validator for workflow configs"
   这一组测试需要后端，用 `SAAGEN_ADMIN_URL` 控制：没有这个环境变量就整体跳过。
 
 ```java
-// 需要 admin 后端：export SAAGEN_ADMIN_URL=http://localhost:18088 SAAGEN_ADMIN_PASSWORD=…
+// 需要 admin 后端：export SAAGEN_ADMIN_URL=http://localhost:8080 SAAGEN_ADMIN_PASSWORD=…
 static AdminClient client() {
     Assumptions.assumeTrue(System.getenv("SAAGEN_ADMIN_URL") != null,
         "set SAAGEN_ADMIN_URL to run tests against a local admin backend");
@@ -257,14 +257,14 @@ static AdminClient client() {
 
 - [ ] **Step 0: 启动后端并实测最小工作流**
 
-  1. 启动后端（18088 端口，不占用 8080，不改任何配置文件）：在 fork 的 `spring-ai-alibaba-admin/spring-ai-alibaba-admin-server-start/` 目录下执行 `SPRING_PROFILES_ACTIVE=local mvn -o spring-boot:run -Dspring-boot.run.arguments=--server.port=18088`，输出重定向到 `/tmp/saagen-admin-backend.log`。等 `GET /console/v1/system/health` 返回 `ok`。
+  1. 启动后端（默认端口 8080，不改任何配置文件）：在 fork 的 `spring-ai-alibaba-admin/spring-ai-alibaba-admin-server-start/` 目录下执行 `SPRING_PROFILES_ACTIVE=local mvn -o spring-boot:run -Dspring-boot.run.arguments=--server.port=8080`，输出重定向到 `/tmp/saagen-admin-backend.log`。等 `GET /console/v1/system/health` 返回 `ok`。
   2. 手写最小工作流 `Start → End`，用接口建一个 `saagen-test-` 应用并调试运行，确认 `task_status=success` 且 `task_results` 非空。把成功的配置原样保存为测试资源 `generator-integration/src/test/resources/minimal-workflow.json`。
   3. 删除这个临时应用。
   4. **后端保持运行**到任务 3、4 完成；完成后端由控制者负责停止（只停止自己启动的那个进程，按进程号）。
 
 - [ ] **Step 2–5: 实现、运行、通过、提交**
 
-Run: `SAAGEN_ADMIN_URL=http://localhost:18088 SAAGEN_ADMIN_PASSWORD=<从环境传入，不要写在命令历史里> mvn -o -pl :spring-ai-alibaba-admin-generator-integration test -Dtest='AdminClientTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `SAAGEN_ADMIN_URL=http://localhost:8080 SAAGEN_ADMIN_PASSWORD=<从环境传入，不要写在命令历史里> mvn -o -pl :spring-ai-alibaba-admin-generator-integration test -Dtest='AdminClientTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 后端运行时 `Tests run: 1, Failures: 0`；不设 `SAAGEN_ADMIN_URL` 时 `Tests run: 1, Skipped: 1`。
 
 实现要点：
@@ -324,7 +324,7 @@ git commit -m "feat(admin): add an admin API client for the verification tests"
 
 - [ ] **Step 3: 运行、通过**
 
-Run: `SAAGEN_ADMIN_URL=http://localhost:18088 SAAGEN_ADMIN_PASSWORD=… mvn -o -pl :spring-ai-alibaba-admin-generator-integration test -Dtest='RealExecutionSmokeTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `SAAGEN_ADMIN_URL=http://localhost:8080 SAAGEN_ADMIN_PASSWORD=… mvn -o -pl :spring-ai-alibaba-admin-generator-integration test -Dtest='RealExecutionSmokeTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: `Tests run: 2, Failures: 0, Errors: 0, Skipped: 0`。
 
 - [ ] **Step 4: 提交**
@@ -370,7 +370,7 @@ git commit -m "docs(admin): real-engine verification complete"
 | 风险 | 对策 |
 |---|---|
 | 后端启动失败（依赖的中间件没运行） | 中间件容器当前都在运行；启动日志在 `/tmp/saagen-admin-backend.log`。失败时把日志末尾写进报告，不猜原因 |
-| 端口 8080 被占 | 后端用 18088；不停止占用端口的容器 |
+| 端口 8080 被占 | 8080 由用户腾出；若再次被占，可用 `--server.port=<空闲端口>` 启动，不停别人的容器 |
 | 登录密码没有传入 | 测试跳过并写明原因，不中断构建 |
 | 引擎的类路径很重（admin core 依赖很多） | 只把 admin core 声明为 test 依赖；integration 模块自身不启动 Spring 容器 |
 | 调试运行长时间不结束 | 轮询有 120 秒上限；引擎自己的超时是 10 分钟 |
