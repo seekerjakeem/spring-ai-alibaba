@@ -78,6 +78,9 @@ public final class FuzzRunner {
 	private static final ObjectMapper TREE_MAPPER = JsonMapper.builder()
 		.enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
 		.disable(JsonWriteFeature.WRITE_NAN_AS_STRINGS)
+		// 非 ASCII 字符一律写成"反斜杠加 u 加四位十六进制"的转义：结果里可能出现孤立的代理项（输入把一对代理项写成两个转义时，
+		// 原版得到两个独立的码点），直接按 UTF-8 写文件会因无法编码而失败。Python 一侧读回转义后得到相同的字符
+		.enable(JsonWriteFeature.ESCAPE_NON_ASCII)
 		.build();
 
 	private FuzzRunner() {
