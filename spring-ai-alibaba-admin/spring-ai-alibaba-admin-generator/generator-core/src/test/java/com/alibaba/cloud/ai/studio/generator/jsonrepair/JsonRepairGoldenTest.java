@@ -33,6 +33,17 @@ public class JsonRepairGoldenTest {
 	private static final String FILTER_PROPERTY = "golden.filter";
 
 	/**
+	 * 系统属性：为真时回放跳过严格解析的快路径，每条输入都直接走修复解析器。
+	 *
+	 * <p>
+	 * 不设置时回放调用 {@code loads(input)}，它先尝试严格解析。于是一份合法的 JSON 输入会直接由严格解析返回结果，
+	 * 根本不经过修复解析器——这条用例"通过"并不能说明移植的代码是对的。各任务的子集里都有这样的用例
+	 * （2026-12-21 统计：任务 3 的 61 条里有 10 条，任务 4a 的 86 条里有 28 条）。验证移植时设置本属性，
+	 * 让每一条都真正经过修复解析器。
+	 */
+	private static final String SKIP_FAST_PATH_PROPERTY = "golden.skipFastPath";
+
+	/**
 	 * 选择用例的系统属性：逗号分隔的用例编号。设置时优先于 {@link #FILTER_PROPERTY}。
 	 * 各任务的黄金子集用它在原版上插桩统计后按编号回放。
 	 */
@@ -97,18 +108,24 @@ public class JsonRepairGoldenTest {
 			return;
 		}
 		if (c.error() != null) {
-			assertThrows(JsonRepairException.class, () -> JsonRepair.loads(c.input()), "expected error: " + c.error());
+			assertThrows(JsonRepairException.class, () -> repair(c.input()), "expected error: " + c.error());
 			return;
 		}
 		Object actual;
 		try {
-			actual = JsonRepair.loads(c.input());
+			actual = repair(c.input());
 		}
 		catch (JsonRepairException e) {
 			fail(describe(c) + " raised JsonRepairException: " + e.getMessage() + " (cause: " + e.getCause() + ")", e);
 			return;
 		}
 		assertJsonTreesEqual(c.output(), actual, c);
+	}
+
+	// 按是否跳过快路径，把输入交给 JsonRepair
+	private static Object repair(String input) {
+		return Boolean.parseBoolean(System.getProperty(SKIP_FAST_PATH_PROPERTY)) ? JsonRepair.loads(input, true)
+				: JsonRepair.loads(input);
 	}
 
 	// 用 ObjectMapper 把 actual 写成文本再读成树，与 output 的树比较；不等则 fail
