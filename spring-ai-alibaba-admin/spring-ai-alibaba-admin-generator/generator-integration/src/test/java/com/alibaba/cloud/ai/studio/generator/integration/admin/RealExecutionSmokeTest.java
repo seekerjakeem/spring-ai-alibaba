@@ -8,9 +8,7 @@ import java.util.UUID;
 
 import com.alibaba.cloud.ai.studio.generator.integration.EngineValidationResult;
 import com.alibaba.cloud.ai.studio.generator.integration.EngineValidator;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 
 // 真实执行：一份配置先通过引擎校验，再导入 admin 真实运行。
@@ -31,20 +29,20 @@ class RealExecutionSmokeTest {
 			String appId = c.createWorkflowApp("saagen-test-" + UUID.randomUUID(), config);
 			try {
 				String taskId = c.runDebug(appId, Map.of("query", "hello-from-saagen"));
-				JsonObject result = AdminClientTest.poll(c, taskId);
-				JsonObject data = result.get("data").getAsJsonObject();
+				JsonNode result = AdminClientTest.poll(c, taskId);
+				JsonNode data = result.get("data");
 
-				assertEquals("success", data.get("task_status").getAsString(),
+				assertEquals("success", data.get("task_status").asText(),
 						() -> "task did not succeed: " + data.get("error_code") + " " + data.get("error_info"));
-				for (JsonElement e : data.getAsJsonArray("node_results")) {
-					JsonObject node = e.getAsJsonObject();
-					assertEquals("success", node.get("node_status").getAsString(),
+				for (JsonNode e : data.get("node_results")) {
+					JsonNode node = e;
+					assertEquals("success", node.get("node_status").asText(),
 							() -> "node " + node.get("node_id") + " did not succeed: " + node.get("error_info"));
 				}
-				JsonArray results = data.getAsJsonArray("task_results");
+				JsonNode results = data.get("task_results");
 				assertEquals(1, results.size(), data::toString);
 				// 变量引用必须真的被替换：End 节点输出的是传入的查询内容
-				assertEquals("echo: hello-from-saagen", results.get(0).getAsJsonObject().get("node_content").getAsString());
+				assertEquals("echo: hello-from-saagen", results.get(0).get("node_content").asText());
 			}
 			finally {
 				c.deleteApp(appId);

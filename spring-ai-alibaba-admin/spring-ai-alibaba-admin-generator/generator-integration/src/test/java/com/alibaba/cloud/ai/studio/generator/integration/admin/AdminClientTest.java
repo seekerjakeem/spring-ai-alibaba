@@ -12,8 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
@@ -27,15 +26,15 @@ class AdminClientTest {
 	void createsRunsAndDeletesATestApp() throws Exception {
 		try (AdminClient c = client()) {
 			// 任务不存在：HTTP 是 200，但响应体里的 code 是 500。客户端把整个响应体返回，由调用方判断
-			JsonObject missing = c.getTaskProcess("no-such-task");
-			assertEquals(500, missing.get("code").getAsInt());
+			JsonNode missing = c.getTaskProcess("no-such-task");
+			assertEquals(500, missing.get("code").asInt());
 
 			String appId = c.createWorkflowApp("saagen-test-" + UUID.randomUUID(), resource("/minimal-workflow.json"));
 			try {
 				String taskId = c.runDebug(appId, Map.of("query", "hello"));
 				assertNotNull(taskId);
-				JsonObject result = poll(c, taskId);
-				assertEquals("success", result.get("data").getAsJsonObject().get("task_status").getAsString());
+				JsonNode result = poll(c, taskId);
+				assertEquals("success", result.get("data").get("task_status").asText());
 			}
 			finally {
 				c.deleteApp(appId);
@@ -64,6 +63,28 @@ class AdminClientTest {
 		assertTrue(e.getMessage().contains("401"), e.getMessage());
 	}
 
+	// 应用编号先做 URL 编码再拼接地址，所以含有非法字符的编号也能正常发出请求，不再抛 IllegalArgumentException。
+	// 修复前：deleteApp("no such id") 在客户端就抛出 IllegalArgumentException
+	@Test
+	void anAppIdWithIllegalCharactersIsSentToTheBackend() {
+		try (AdminClient c = client()) {
+			// 带空格的编号：编码后地址合法，admin 对不存在的应用执行删除时直接返回成功
+			c.deleteApp("no such id");
+
+			// 带斜杠的编号：编码后是 a%2F..%2Fb，admin 对这个地址返回 HTTP 400（响应体不是 JSON），
+			// 客户端把它包装成统一的 AdminApiException
+			AdminApiException e = assertThrows(AdminApiException.class, () -> c.deleteApp("a/../b"));
+			assertTrue(e.getMessage().contains("400"), e.getMessage());
+		}
+	}
+
+	// 密码为 null：是调用方的编程错误，用 IllegalArgumentException 报告，而不是 NullPointerException
+	@Test
+	void aNullPasswordIsRejected() {
+		AdminClient client = new AdminClient("http://localhost:8080");
+		assertThrows(IllegalArgumentException.class, () -> client.login("saa", null));
+	}
+
 	// 需要后端的测试统一从这里拿客户端：没设置环境变量就跳过（不是失败）。
 	// 没有声明 private，是为了让同一包里的 RealExecutionSmokeTest 也能用。
 	static AdminClient client() {
@@ -77,12 +98,12 @@ class AdminClientTest {
 	}
 
 	// 轮询：task_status 不是 "executing" 就返回；最多等 60 秒
-	static JsonObject poll(AdminClient client, String taskId) throws InterruptedException {
-		JsonObject result = null;
+	static JsonNode poll(AdminClient client, String taskId) throws InterruptedException {
+		JsonNode result = null;
 		for (int i = 0; i < 60; i++) {
 			result = client.getTaskProcess(taskId);
-			JsonElement data = result.get("data");
-			if (data != null && data.isJsonObject() && !"executing".equals(data.getAsJsonObject().get("task_status").getAsString())) {
+			JsonNode data = result.get("data");
+			if (data != null && data.isObject() && !"executing".equals(data.get("task_status").asText())) {
 				return result;
 			}
 			Thread.sleep(1000);

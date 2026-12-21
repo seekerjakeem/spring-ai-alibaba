@@ -19,9 +19,11 @@ package com.alibaba.cloud.ai.studio.generator.integration.admin;
 import java.io.IOException;
 import java.net.ProxySelector;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
@@ -31,15 +33,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
 /**
  * 本地 admin 后端的接口客户端：登录、建工作流应用、调试运行、查询结果、删除应用。
  *
  * <p>
- * 传输层只用 JDK 自带的 {@link HttpClient}；JSON 用模块类路径上已有的 Jackson 和 Gson，不新增依赖。
+ * 传输层只用 JDK 自带的 {@link HttpClient}；JSON 只用 Jackson，不新增依赖。
  * 这个类不记任何日志，异常消息里也不带令牌、密码、请求头或请求体。
  *
  * <p>
@@ -71,12 +70,16 @@ public final class AdminClient implements AutoCloseable {
 
 	/** 登录并保存令牌。返回之前把传入的密码字符数组清零。 */
 	public void login(String username, char[] password) {
+		// 密码为 null 是调用方的编程错误，不是接口调用失败，所以用 IllegalArgumentException 报告；在清空密码数组之前判断
+		if (password == null) {
+			throw new IllegalArgumentException("password must not be null");
+		}
 		try {
 			ObjectNode body = JACKSON.createObjectNode();
 			body.put("username", username);
 			body.put("password", new String(password));
-			JsonObject response = send("POST", "/console/v1/auth/login", body, false, true);
-			this.token = response.get("data").getAsJsonObject().get("access_token").getAsString();
+			JsonNode response = send("POST", "/console/v1/auth/login", body, false, true);
+			this.token = response.get("data").get("access_token").asText();
 		}
 		finally {
 			Arrays.fill(password, '\0');
@@ -104,7 +107,7 @@ public final class AdminClient implements AutoCloseable {
 		}
 		body.set("config", config);
 		// 实测：data 就是新应用的 appId（字符串）
-		return send("POST", "/console/v1/apps", body, true, true).get("data").getAsString();
+		return send("POST", "/console/v1/apps", body, true, true).get("data").asText();
 	}
 
 	/** 调试运行，返回 taskId。inputs 里每个键值对生成一项 {"key": 键, "source": "sys", "value": 值} */
@@ -119,24 +122,23 @@ public final class AdminClient implements AutoCloseable {
 			item.put("value", entry.getValue());
 		}
 		return send("POST", "/console/v1/apps/workflow/debug/run-task", body, true, true).get("data")
-			.getAsJsonObject()
 			.get("task_id")
-			.getAsString();
+			.asText();
 	}
 
 	/**
-	 * 查询结果：返回整个响应体的 JsonObject（包含 code、message、data），不在这里判断成败。
+	 * 查询结果：返回整个响应体的 JSON 对象（包含 code、message、data），不在这里判断成败。
 	 * 任务不存在时 HTTP 状态是 200 但 code 是 500，所以这里只检查传输层，不检查 code，由调用方判断。
 	 */
-	public JsonObject getTaskProcess(String taskId) {
+	public JsonNode getTaskProcess(String taskId) {
 		ObjectNode body = JACKSON.createObjectNode();
 		body.put("task_id", taskId);
 		return send("POST", "/console/v1/apps/workflow/debug/get-task-process", body, true, false);
 	}
 
-	/** 删除应用 */
+	/** 删除应用。应用编号先做 URL 编码再拼进地址：编号里有空格之类的字符时，请求也能正常发出 */
 	public void deleteApp(String appId) {
-		send("DELETE", "/console/v1/apps/" + appId, null, true, true);
+		send("DELETE", "/console/v1/apps/" + URLEncoder.encode(appId, StandardCharsets.UTF_8), null, true, true);
 	}
 
 	@Override
@@ -156,7 +158,7 @@ public final class AdminClient implements AutoCloseable {
 	 * （InterruptedException 时重新设置线程的中断标志）。</li>
 	 * </ul>
 	 */
-	private JsonObject send(String method, String path, ObjectNode body, boolean authenticated, boolean checkCode) {
+	private JsonNode send(String method, String path, ObjectNode body, boolean authenticated, boolean checkCode) {
 		HttpRequest.Builder builder = HttpRequest.newBuilder()
 			.uri(URI.create(baseUrl + path))
 			.timeout(REQUEST_TIMEOUT)
@@ -204,7 +206,7 @@ public final class AdminClient implements AutoCloseable {
 		if (checkCode && parsed.path("code").asInt(-1) != 200) {
 			throw failure(method, path, status, parsed, false);
 		}
-		return JsonParser.parseString(raw).getAsJsonObject();
+		return parsed;
 	}
 
 	/** 非 2xx 或 code 不是 200 时拼出异常消息：只有方法、路径、HTTP 状态码和响应里的 code / message */
