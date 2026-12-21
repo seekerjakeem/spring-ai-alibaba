@@ -172,6 +172,10 @@ public final class FuzzRunner {
 			}
 			return sb.append(']').toString();
 		}
+		if (value == null) {
+			// 与黄金语料的 shape 和 Python 一侧一致：空值记作 "null"（PyObj.pyType 把它叫 "none"，那是 Python 的 NoneType）
+			return "null";
+		}
 		return PyObj.pyType(value);
 	}
 

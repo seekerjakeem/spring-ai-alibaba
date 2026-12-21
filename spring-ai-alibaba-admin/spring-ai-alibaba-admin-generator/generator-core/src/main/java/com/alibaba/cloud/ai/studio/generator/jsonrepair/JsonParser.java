@@ -16,9 +16,8 @@ import java.util.Set;
  * <p>
  * 只移植 {@code loads()} 走到的路径：schema、strict、stream_stable 与日志相关的分支都已删去，其余控制流与语句顺序照原版。
  * 数字、注释、数组与括号的解析已经接到 {@link NumberParser}、{@link CommentParser}、{@link ArrayParser} 与 {@link ParenthesizedParser}；
- * 字符串解析目前只移植了入口部分（{@link StringParser#prepareStringEntry(JsonParser)}：简单双引号字符串等直接返回结果），
- * 需要进入扫描循环的字符串仍然抛 {@link UnsupportedOperationException}，由任务 4b 接上；
- * 对象的解析方法同样是占位，由后续任务接到各自的解析器。
+ * 字符串解析（入口部分与扫描循环）已全部移植到 {@link StringParser}；
+ * 对象的解析方法仍是占位，由后续任务接到各自的解析器。
  *
  * <p>
  * 字符模型按码点。Python 的 {@code str} 是码点序列，emoji、扩展区汉字、数学字母数字这类非 BMP 字符在原版里是一个字符；
@@ -359,8 +358,7 @@ final class JsonParser {
 	 *
 	 * <p>
 	 * 先走入口部分 {@link StringParser#prepareStringEntry(JsonParser)}：有直接结果（注释、空串、简单双引号字符串、字面量等）就直接返回；
-	 * 没有直接结果时需要进入扫描循环（{@code _scan_string_body} + {@code _finalize_string_result}），
-	 * 那部分由任务 4b 移植，在此之前抛出 {@link UnsupportedOperationException}。
+	 * 没有直接结果时进入扫描循环 {@link StringParser#scanStringBody}，再由 {@link StringParser#finalizeStringResult} 收尾。
 	 *
 	 * @see json_parser.py:43-44 parse_string
 	 * @see parse_string.py:797-804 parse_string
@@ -370,9 +368,9 @@ final class JsonParser {
 		if (entry.directResult() != StringParser.NO_DIRECT_RESULT) {
 			return entry.directResult();
 		}
-		// 原版：char = _scan_string_body(self, state); return _finalize_string_result(self, state, char)
-		// 扫描循环由任务 4b 移植
-		throw new UnsupportedOperationException("not ported yet");
+		StringParseState state = entry.state();
+		String ch = StringParser.scanStringBody(this, state);
+		return StringParser.finalizeStringResult(this, state, ch);
 	}
 
 	/**

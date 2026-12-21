@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 class ParenthesizedParserTest {
@@ -26,9 +25,8 @@ class ParenthesizedParserTest {
 		assertEquals(Integer.valueOf(1), repair("(1)"));
 	}
 
-	// (a) 里的 a 交给字符串解析（任务 4 才移植），所以这个测试到任务 4 再启用
+	// (a) 里的 a 由字符串解析处理；原版返回空字符串
 	@Test
-	@Disabled("字符串解析在任务 4 移植")
 	void groupedBareWordUnwraps() {
 		assertEquals("", repair("(a)"));
 	}

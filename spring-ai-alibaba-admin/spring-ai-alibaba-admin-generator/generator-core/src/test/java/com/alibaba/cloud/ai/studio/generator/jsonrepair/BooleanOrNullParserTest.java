@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -13,9 +12,8 @@ import org.junit.jupiter.api.Test;
  */
 class BooleanOrNullParserTest {
 
-	// 经 parse_string 的整体入口：任务 4 移植字符串解析之后启用
+	// 通过字符串解析的整体入口识别字面量（不区分大小写）
 	@Test
-	@Disabled("字符串解析在任务 4 移植")
 	void literalsAreRecognisedCaseInsensitively() {
 		assertEquals(Boolean.TRUE, new JsonParser("True").parseString());
 	}
