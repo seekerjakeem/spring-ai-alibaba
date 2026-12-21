@@ -38,8 +38,13 @@
 - 语料：`generator-core/src/test/resources/jsonrepair/golden.json`，2023 条记录（末尾 45 条是含非 BMP 字符的用例，`i` ≥ 1978，见生成脚本的 `ASTRAL` 列表；它们钉住码点模型——数字后接非 BMP 字母、裸值、裸键、非 BMP 字符之后的前瞻。新增用例一律追加在末尾，已有的 `i` 不变）：`{i, input, output | error | output_error, shape}`。`output` 是原版 `loads()` 结果经 `json.dumps(ensure_ascii=True, allow_nan=True)` 的文本；`shape` 是类型签名（`int` / `float` / `str` / `bool` / `null` / `dict{…}` / `list[…]`）。生成脚本 `generator-core/tools/gen_json_repair_golden.py`。
 - 回放测试 `JsonRepairGoldenTest`（任务 1 建立，后续任务只换过滤条件）：系统属性 `golden.filter`（正则，**整体匹配** `input`，即 `Matcher.matches()` 语义）选择用例；未指定时**不过滤**（`GoldenCases.load(null)`）——不能写成默认 `".*"`：Java 的 `.` 不匹配换行，`".*"` 在整体匹配下会悄悄漏掉 163 条含换行的用例（`GoldenCasesTest` 钉住这一点）。
 - **移植完成前，不带过滤式的默认构建必须保持绿色**：`GoldenCases.PORT_COMPLETE` 是一个 `public static final boolean`（任务 1 置 `false`，任务 5 置 `true`）。未指定 `golden.filter` 且该常量为 `false` 时，`JsonRepairGoldenTest` 用 `Assumptions.assumeTrue(GoldenCases.PORT_COMPLETE, "json-repair port not complete yet; pass -Dgolden.filter=<regex> to replay a subset")` 跳过；指定了过滤式时照常回放。断言：`JsonRepair.loads(input)` 序列化后的 JSON 树与 `output` 的 JSON 树相等（数值按值比较，`NaN` 与 `NaN` 视为相等）；`error` 非空的记录必须抛 `JsonRepairException`。
-- 各任务必须通过的用例数（2026-12-21 用扩充后的语料和 Java 正则引擎重新统计）：任务 1 → 330；任务 2 → 26；任务 3 → 39；任务 4 → 628；任务 5 → 2023。
-- 各任务过滤式的含义（靠"输入里有没有某类字符"圈定本任务能解析的范围；任务 3、4 的子集已用原版插桩核对，不会走到尚未移植的解析器）：任务 1 = 没有任何结构字符的输入；任务 2 = 只含数字与注释字符的输入；任务 3 = 数组与元组，且**全文没有字母**（`\p{L}`，含非 BMP 字母）——数组里的裸词和 `true` / `false` / `null` 字面量在原版里都走 `parse_string`，任务 3 移植不到（原过滤式圈出的 41 条里有 6 条属于这种，如 `[true, false, null]`、`[foo, [bar]`）；任务 4 = 没有 `{`、`}`、`:` 的输入（628 条没有一条走到 `parse_object`）。
+- 各任务必须通过的用例数（2026-12-21 改为按编号选择，见下）：任务 1 → 330；任务 2 → 26；任务 3 → 61；任务 4 → 122；任务 5 → 2023。
+- **子集按编号选择，不按输入的字符形状用正则圈定**（2026-12-21 修订）。一个任务的黄金子集 = 原版对它们只走到该任务为止已移植的解析器的那些用例。这个集合是在原版上逐条插桩统计出来的：在每个解析器的入口（`parse_string`、`parse_array`、`parse_object`、`parse_number`、`parse_comment`、`parse_parenthesized`）记录调用，注意 `parse_number` 会转交给 `parse_string`。统计脚本的做法记在台账里；结果如下，回放时用 `-Dgolden.ids=<逗号分隔的编号>`：
+  - 任务 3（数组、数字、括号、注释）：61 条，编号：58,86,94,141,142,158,160,166,167,171,172,173,195,201,237,256,261,412,416,417,419,420,421,422,432,435,437,439,455,576,582,585,586,587,801,827,884,897,966,1016,1018,1020,1021,1035,1036,1069,1075,1077,1078,1094,1428,1429,1430,1431,1432,1433,1980,1981,1989,1990,2010
+  - 任务 4（再加字符串）：122 条，编号：58,86,94,141,142,143,144,145,148,156,158,160,164,166,167,169,171,172,173,174,175,176,181,192,195,201,202,207,215,223,237,247,256,261,267,412,415,416,417,418,419,420,421,422,423,425,429,432,433,434,435,436,437,438,439,455,576,577,578,580,581,582,583,585,586,587,797,800,801,807,825,827,828,829,884,889,890,891,892,893,897,966,986,988,1016,1018,1020,1021,1034,1035,1036,1061,1069,1075,1077,1078,1094,1428,1429,1430,1431,1432,1433,1978,1979,1980,1981,1984,1985,1986,1987,1988,1989,1990,1994,1995,2000,2008,2009,2010,2013,2021
+  - 任务 5：全部 2023 条。
+  - 任务 1、2 的子集仍用正则过滤式（`golden.filter`），它们早已通过，不变。
+  - 教训：原先用"输入里有没有某类字符"的正则来圈定子集。任务 3 的旧过滤式圈出 40 条，其中一条需要字符串解析（`[1, 2, '...', 3]`），又漏掉了 21 条不需要字符串解析的；任务 4 的旧过滤式圈出 628 条，其中大量需要对象解析。字符形状相同的输入可能走到不同的解析器。
 - **差分模糊测试**（任务 3 建立，此后每个任务收尾前都跑）：`generator-core/tools/fuzz_json_repair.py` 随机生成输入，原版与移植各跑一遍逐条比较；任务 3、4、5 各 20 万条，任务 6 收尾 50 万条，不一致必须为 0（或逐条说明为原版不可移植的行为并经控制者裁决）。字符池必须含非 BMP 字符——黄金语料原先的盲区正是这一类。
 
 ## Review Focus
@@ -439,8 +444,8 @@ Expected: 失败（占位异常）。
 
 - [ ] **Step 4: 运行测试与黄金子集确认通过**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='ArrayParserTest,ParenthesizedParserTest,JsonRepairGoldenTest' -Dsurefire.failIfNoSpecifiedTests=false -Dgolden.filter='^(?![\s\S]*\p{L})\s*(\[[^\]{}"'\''\u201c\u201d]*\]?|\([\s0-9eE+\-.*/_,()]*)\s*$'`
-Expected: 单测全过（`groupedBareWordUnwraps` 仍为 `@Disabled`）；黄金子集 39 条全过（含 5 条非 BMP 用例；数组与元组里的数字第一次经黄金语料覆盖到 `NumberParser`——任务 2 的 26 条子集在顶层根本不会走到 `parse_number`）。差分模糊测试 20 万条，不一致 0。
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='ArrayParserTest,ParenthesizedParserTest,JsonRepairGoldenTest' -Dsurefire.failIfNoSpecifiedTests=false -Dgolden.ids='58,86,94,141,142,158,160,166,167,171,172,173,195,201,237,256,261,412,416,417,419,420,421,422,432,435,437,439,455,576,582,585,586,587,801,827,884,897,966,1016,1018,1020,1021,1035,1036,1069,1075,1077,1078,1094,1428,1429,1430,1431,1432,1433,1980,1981,1989,1990,2010'`
+Expected: 单测全过（`groupedBareWordUnwraps` 仍为 `@Disabled`）；黄金子集 **61 条全过**（含 5 条非 BMP 用例；数组与元组里的数字第一次经黄金语料覆盖到 `NumberParser`——任务 2 的 26 条子集在顶层根本不会走到 `parse_number`）。实现之前这 61 条里有 51 条失败、10 条通过（后者的输入不需要解析数组，例如只有一个 `[`）。差分模糊测试 20 万条，不一致 0。
 
 - [ ] **Step 5: 提交**
 
@@ -531,8 +536,8 @@ Expected: 失败（占位异常）。
 
 - [ ] **Step 4: 运行测试与黄金子集确认通过**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='StringParserTest,BooleanOrNullParserTest,JsonRepairGoldenTest' -Dsurefire.failIfNoSpecifiedTests=false -Dgolden.filter='^[^{}:]*$'`
-Expected: 单测全过（`codeFenceIsUnwrapped` 仍为 `@Disabled`）；黄金子集 628 条全过（含 23 条非 BMP 用例）；差分模糊测试 20 万条，不一致 0。
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='StringParserTest,BooleanOrNullParserTest,JsonRepairGoldenTest' -Dsurefire.failIfNoSpecifiedTests=false -Dgolden.ids='58,86,94,141,142,143,144,145,148,156,158,160,164,166,167,169,171,172,173,174,175,176,181,192,195,201,202,207,215,223,237,247,256,261,267,412,415,416,417,418,419,420,421,422,423,425,429,432,433,434,435,436,437,438,439,455,576,577,578,580,581,582,583,585,586,587,797,800,801,807,825,827,828,829,884,889,890,891,892,893,897,966,986,988,1016,1018,1020,1021,1034,1035,1036,1061,1069,1075,1077,1078,1094,1428,1429,1430,1431,1432,1433,1978,1979,1980,1981,1984,1985,1986,1987,1988,1989,1990,1994,1995,2000,2008,2009,2010,2013,2021'`
+Expected: 单测全过（`codeFenceIsUnwrapped` 仍为 `@Disabled`）；黄金子集 **122 条全过**（其中 19 条含非 BMP 字符；子集按原版实际走到的解析器统计，见上文"子集按编号选择"）；差分模糊测试 20 万条，不一致 0。
 
 - [ ] **Step 4b: 重写异常包装的用例**
 
@@ -680,7 +685,8 @@ git commit -m "test(admin): port the upstream test suite as named cases; documen
 **2026-12-21（任务 2 审查后）**
 
 - 字符模型改为按码点（Global Constraints"字符模型"一条、任务 1 的 `JsonParser` 接口、任务 2 修复轮 1）。起因：审查发现 `getCharAt` 只返回一个 UTF-16 单元，非 BMP 字符被拆成两半，`[123𝐀]` 原版得 `["123𝐀"]`、移植得 `123`。
-- 黄金语料末尾追加 45 条非 BMP 用例（1978 → 2023）；各任务必须通过的用例数改为 330 / 26 / 39 / 628 / 2023（Java 正则引擎实测）。
+- 黄金语料末尾追加 45 条非 BMP 用例（1978 → 2023）。
+- **2026-12-21 再修订（任务 3 派发前核对时发现）**：用正则按输入的字符形状圈定子集不可靠。改为在原版上逐条插桩统计每个解析器的入口，按编号回放（`-Dgolden.ids`）。各任务的用例数：330 / 26 / 61 / 122 / 2023。原先是 330 / 26 / 39 / 628 / 2023。
 - 任务 3 的验收修正：原定 41 条里有 6 条（`[true, false, null]`、`[true, false, null, ...]`、`[1, 2notanumber]`、`[foo, [bar]`、`[foo, xbar]`、`[true]`）和单测 `(a)` 都要走 `parse_string`，任务 3 不可能通过。原因是原过滤式只排除了引号和花括号，我误以为这样就没有字符串解析。现在过滤式加了"全文没有字母"的前瞻，共 39 条；`(a)` 挪到任务 4 启用。用原版插桩逐条核对过：任务 3 的 39 条只走到 `parse_array` / `parse_number` / `parse_parenthesized`，任务 4 的 628 条没有走到 `parse_object`。
 - 新增差分模糊测试（任务 3 建立，此后每个任务收尾前必跑）。
 - 教训：过滤式圈的是"字符"，不是"解析路径"。以后每个任务的黄金子集在派发前都用原版插桩核对它走到哪些解析器。
