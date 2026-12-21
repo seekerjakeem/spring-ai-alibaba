@@ -32,6 +32,7 @@
 
     <modules>
         <module>generator-core</module>
+        <module>generator-integration</module>
     </modules>
 
 </project>

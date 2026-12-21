@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ~ Copyright 2024-2026 the original author or authors.
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~ https://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.alibaba.cloud.ai</groupId>
+        <artifactId>spring-ai-alibaba-admin-generator</artifactId>
+        <version>${revision}</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>spring-ai-alibaba-admin-generator-integration</artifactId>
+    <name>Spring AI Alibaba Admin Workflow Generator Integration</name>
+    <description>In-process bridge between the generator and the admin engine: hands a workflow config to the admin publish check (WorkflowExecuteManager#checkWorkflowConfig) after a structural pre-check.</description>
+    <url>https://github.com/alibaba/spring-ai-alibaba</url>
+
+    <properties>
+        <java.version>17</java.version>
+        <central.publishing.skip>true</central.publishing.skip>
+    </properties>
+
+    <dependencies>
+        <!-- admin 父 pom 的 dependencyManagement 没有管理 generator-core，只能在这里写版本 -->
+        <dependency>
+            <groupId>com.alibaba.cloud.ai</groupId>
+            <artifactId>spring-ai-alibaba-admin-generator-core</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <!-- EngineValidator 的主代码直接调用 admin 引擎（WorkflowExecuteManager#checkWorkflowConfig），
+             所以 server-core 必须是 compile scope；本模块不会被加为 admin 其它模块的依赖 -->
+        <dependency>
+            <groupId>com.alibaba.cloud.ai</groupId>
+            <artifactId>spring-ai-alibaba-admin-server-core</artifactId>
+        </dependency>
+        <!-- server-core 的 JUnit 是 test scope，不会传递；与 generator-core 一样显式声明，版本由 Spring Boot BOM 管理 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <testResources>
+            <!-- 从本地 admin 数据库导出的真实配置（docs/admin-db-snapshot/application_version/<id>.json），
+                 放到测试类路径的 admin-db-snapshot/ 下供校准测试读取；不过滤、不改内容 -->
+            <testResource>
+                <directory>../docs/admin-db-snapshot/application_version</directory>
+                <targetPath>admin-db-snapshot</targetPath>
+            </testResource>
+        </testResources>
+    </build>
+
+</project>
