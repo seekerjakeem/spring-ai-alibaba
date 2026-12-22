@@ -53,10 +53,11 @@
 
 **Files:**
 - Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/engine/WorkflowEngine.java`
-- Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/graph/{PyRepr,ValidationContext}.java`
+- Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/graph/ValidationContext.java`
+- Modify: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/graph/PyRepr.java`（**已由计划 2·任务 4-2 提前建立**，含 `repr(String)`、`reprList(List)`、`repr(Object)`；本任务只核对它满足下面的测试，缺什么补什么，不要重写）
 - Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/admin/{AdminEngine,AdminNodeShape}.java`
 - Create: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/generator/{Json,Graphs}.java`
-- Test: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/generator/PyReprTest.java`、`generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/admin/{AdminEngineTest,AdminNodeShapeTest}.java`
+- Test: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/admin/{AdminEngineTest,AdminNodeShapeTest}.java`（`PyReprTest` 已随计划 2·任务 4-2 建立，本任务按需追加用例）
 
 **Interfaces:**
 - Produces:

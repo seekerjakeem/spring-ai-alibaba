@@ -318,15 +318,13 @@ git commit -m "feat(admin): port Dify's workflow-generator response parsing"
 
 ---
 
-### Task 4: 调用器、重试预算与参数钳制
+### Task 4-1: 调用器、重试预算与参数钳制
+
+> 2026-12-22 拆分：原「任务 4」一分为二。本任务只做调用器、重试预算与参数钳制；`PyRepr` 与 `PlannerContract` 挪到下面的「任务 4-2」，原因是旧骨架的 `PlannerContract` 文案与 Dify 并不一致（用 Java 的 `Map.toString()` 代替 Python 的 `repr`，还把 `malformed edge entry` 一支并进了别的分支），照搬会违背本计划的全局约束「错误文案里实际输出给用户的部分保持一致」，而修它需要一个 Python `repr` 的实现。
 
 **Files:**
 - Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/invoke/{LlmInvoker,Sleeper,ParamClamp}.java`
-- Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/planner/PlannerContract.java`
-- Create: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/generator/planner/PlannerContractTest.java`（只保留 6 个 Planner 契约用例：`acceptsWellFormedPlan`、`rejectsMissingNodesArray`、`rejectsDuplicateNodeId`、`rejectsEdgeToUnknownNode`、`rejectsContainerStartMarkerOwnedByGenerator`、`rejectsEmptyEdgesWhenNodesPresent`；旧测试里另外 5 个调用器用例由 `LlmInvokerTest` 覆盖）
 - Test: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/generator/invoke/{LlmInvokerTest,ParamClampTest}.java`
-
-**参考**：旧工程有 `pipeline/PlannerContract.java`（66 行）与 `PlannerContractTest.java`（170 行，11 个用例）。把契约类的校验规则逐条搬过来、只改包名与异常 import；测试只取上面点名的 6 个用例，其余 5 个（调用器重试相关的）不要搬——本任务的 `LlmInvokerTest` 用脚本化假模型重写了它们。
 
 **Interfaces:**
 - Consumes: 任务 2 的 `LlmClient`、任务 3 的 `ResponseParser`、任务 1 的 `ErrorCode` 与阶段异常；计划 1 的 `JsonRepairException`。
@@ -483,6 +481,29 @@ Expected: 全过；`generator/invoke`、`generator/planner` 两个新包出现�
 - [ ] **Step 5: 提交**
 
 ```bash
-git add -A generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator
+git add generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/invoke generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/generator/invoke
 git commit -m "feat(admin): port Dify's invoke retry, JSON correction retry and parameter clamps"
 ```
+
+---
+
+### Task 4-2: PyRepr 与 Planner 契约（从任务 4 拆出）
+
+**Files:**
+- Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/graph/PyRepr.java`（原计划 4a·任务 1 的 `PyRepr` 提前到这里建立；接口在计划 4a 写的 `repr(String)`、`reprList(List)` 之外，再加一个对任意 JSON 值的 `repr(Object)`）
+- Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/planner/PlannerContract.java`
+- Test: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/generator/PyReprTest.java`、`generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/generator/planner/PlannerContractTest.java`
+
+**为什么需要 PyRepr**：`PlannerContract` 逐句对应 Dify `_validate_planner_schema`（`runner.py:1318-1352`），它的三条错误文案里带 `{node!r}` / `{node_id!r}` / `{edge!r}`，即 Python 的 `repr`：
+`malformed node entry: {node!r}`、`node missing non-empty id: {node!r}`、`duplicate node id: {node_id!r}`、`malformed edge entry: {edge!r}`、`edge missing source or target: {edge!r}`、`edge references unknown node: {edge!r}`。
+这些文案既进结果信封的 `detail`（给用户看），也进纠正消息的 `detail`（给模型看），所以必须是 Python `repr` 的字节，不能是 Java `Map.toString()`。
+
+**与 Dify 的唯一有意差别**：生成器拥有的标记类型。Dify 检查的是 `("iteration-start", "loop-start")`，本模块按设计文档 §9.1 换成 admin 的四个标记 `IteratorStart`、`IteratorEnd`、`ParallelStart`、`ParallelEnd`（设计文档附录：校验原样、仅替换标记类型）。
+
+**逐句对应的其余细节**（实测 Dify 行为，实现时不得走样）：
+- `not isinstance(node, dict) or not node.get("node_type")` 用的是 **Python 真值判断**：`node_type` 为 `123`、非空列表等真值都算合法；只有 `None`、`""`、`0`、`False`、`[]`、`{}` 才算缺失。不能改成「必须是字符串」。
+- `not isinstance(edge, dict)` 是**单独一支**（`malformed edge entry`），排在 source/target 检查之前。
+- id 的空白判定是 `node_id.strip()`（Python 的空白集，用 `PyText.strip`），不是 `isBlank()`。
+
+期望值由控制者在简报里用 Python 实跑给出。
+
