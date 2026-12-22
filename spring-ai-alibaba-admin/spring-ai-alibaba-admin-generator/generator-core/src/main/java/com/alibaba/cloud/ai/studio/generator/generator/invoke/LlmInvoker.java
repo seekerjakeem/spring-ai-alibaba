@@ -61,7 +61,9 @@ public final class LlmInvoker {
 	/**
 	 * Dify 的 {@code logger.info("Workflow generator response metadata: stage=%s attempt=%s response_characters=%s
 	 * requested_max_tokens=%s effective_provider_limit=unavailable prompt_tokens=%s completion_tokens=%s total_tokens=%s
-	 * finish_reason=unavailable", ...)}。
+	 * finish_reason=unavailable", ...)}，本模块有一处<b>有意</b>不同：结尾打的是真实的 {@code finish_reason}
+	 * （缺失时为 {@code unavailable}）。Dify 只能硬编码 {@code unavailable}——它的 {@code LLMResult} 不带这个字段；
+	 * 我们的 {@link LlmClient.LlmResponse} 带，如实记录更有用，且不涉及行为与保密。
 	 */
 	private static final String METADATA_LOG = "Workflow generator response metadata: stage=%s attempt=%s response_characters=%s "
 			+ "requested_max_tokens=%s effective_provider_limit=unavailable prompt_tokens=%s completion_tokens=%s "
