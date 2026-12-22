@@ -69,18 +69,22 @@ public final class ResponseParser {
 	 * <b>为什么也不用 {@code (?U)} 配 {@code \s}</b>：同理，一个标志会波及模式里所有其它类的语义。
 	 *
 	 * <p>
-	 * Python 的模式是 {@code str} 模式，其 {@code IGNORECASE} 是"逐码点的简单 casefold"，不适用
-	 * 等长折叠规则，所以这里的 {@code CASE_INSENSITIVE} 与原版逐字对应。仅剩的差别是
-	 * Java 默认（非 {@code UNICODE_CASE}）的 {@code CASE_INSENSITIVE} 对
-	 * U+0130/U+0131（点号 i）与 U+212A（开尔文符号 K）这类同形字符不折叠，Python 会：那种输入
-	 * 里 {@code </think>} 会漏认，属于可接受的边角（要覆盖它得给 {@code IGNORECASE} 再加
-	 * {@code UNICODE_CASE}，而那个标志同时会把其它正则类别一起改成 Unicode 语义）。
-	 * ASCII 大小写混写（{@code <THINK>}/{@code </THINK>}）两种写法都认，已在测试里钉住。
+	 * Python 的模式是 {@code str} 模式，其 {@code IGNORECASE} 是逐码点的简单 casefold。Java 的
+	 * {@code CASE_INSENSITIVE} 单独用**不等价**：U+0130（{@code İ}）、U+0131（{@code ı}）与 U+212A
+	 * （开尔文符号 {@code K}）这三个码点 Python 认、Java 不认（实测 {@code <thin\u212a>a</think>{"a": 1}}
+	 * 原版能剥出正文，只给 {@code CASE_INSENSITIVE} 的版本剥不出来）。所以三个模式都加
+	 * {@link Pattern#UNICODE_CASE}——它**只**影响大小写不敏感匹配，不改 {@code \w}、{@code \b}、
+	 * {@code \d} 的语义（后者是 {@link Pattern#UNICODE_CHARACTER_CLASS} 的作用，本类没有用）。
+	 * 三个模式里只有字面量、{@code .}、{@code [^<>]}、{@code [\s\S]} 与显式空白类，所以这个标志
+	 * 是零代价的额外忠实度。
 	 */
 	private static final String PYTHON_SPACE = "\\t\\n\\u000B\\f\\r\\u001c-\\u001f \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 
+	/** 大小写不敏感 + Unicode case folding，三个模式共用（见类首对 {@code UNICODE_CASE} 的说明）。 */
+	private static final int CASE_INSENSITIVE_UNICODE = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+
 	/** {@code </think>} 的查找器，不分大小写（Dify 的 {@code _THINK_CLOSE_TAG_RE}，用到的是 {@code search}）。 */
-	private static final Pattern THINK_CLOSE = Pattern.compile("</think>", Pattern.CASE_INSENSITIVE);
+	private static final Pattern THINK_CLOSE = Pattern.compile("</think>", CASE_INSENSITIVE_UNICODE);
 
 	/**
 	 * 完整的 {@code <think …>…</think>} 块：属性、大小写、跨行都认（graphon 的 {@code _THINK_PATTERN}，行 33-36）。
@@ -92,7 +96,7 @@ public final class ResponseParser {
 	 */
 	private static final Pattern THINK_PATTERN = Pattern.compile(
 			"<think(?:[" + PYTHON_SPACE + "][^<>]{0,512})?>(.*?)</think>",
-			Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+			CASE_INSENSITIVE_UNICODE | Pattern.DOTALL);
 
 	/**
 	 * 尾部未闭合的 {@code <think …>} 块（graphon 的 {@code _THINK_OPEN_TRAILING_RE}，行 40-43）。
@@ -103,7 +107,7 @@ public final class ResponseParser {
 	 */
 	private static final Pattern THINK_OPEN_TRAILING = Pattern.compile(
 			"<think(?:[" + PYTHON_SPACE + "][^<>]{0,512})?>(?:(?!</think>)[\\s\\S])*\\z",
-			Pattern.CASE_INSENSITIVE);
+			CASE_INSENSITIVE_UNICODE);
 
 	/** 连续的空行折叠成一个（graphon 的 {@code re.sub(r"\n\s*\n", "\n\n", …)}）。 */
 	private static final Pattern BLANK_LINE_RUN = Pattern.compile("\n[" + PYTHON_SPACE + "]*\n");

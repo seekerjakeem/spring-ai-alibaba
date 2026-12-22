@@ -73,4 +73,15 @@ class ResponseParserTest {
 		assertEquals("x", PyText.strip("   x\t\n")); assertEquals("x ", PyText.lstrip(" x ")); assertEquals(" x", PyText.rstrip(" x "));
 		assertEquals("", PyText.strip("   ")); assertEquals("", PyText.strip(""));
 	}
+	/**
+	 * 大小写折叠必须贴 Python：{@code IGNORECASE} 认这三个码点，Java 单用 {@code CASE_INSENSITIVE} 不认，
+	 * 必须配 {@code UNICODE_CASE}（实测原版 {@code <thin\u212a>a</think>{"a": 1}} 能剥出 {@code {"a": 1}}，
+	 * 只给 {@code CASE_INSENSITIVE} 的版本会原样返回）。这条不依赖 json_repair 的兜底，所以能真正钉住折叠。
+	 */
+	@Test void pythonCaseFoldingIsMatched() {
+		assertEquals(json("{\"a\": 1}"), parse("<thin\u212a>a</think>{\"a\": 1}"));           // 开尔文符号 K
+		assertEquals(json("{\"a\": 1}"), parse("<think>a</thin\u212a>{\"a\": 1}"));           // 闭合标签里
+		assertEquals(json("{\"a\": 1}"), parse("<think>a</th\u0130nk>{\"a\": 1}"));           // U+0130 点号 I
+		assertEquals(json("{\"a\": 1}"), parse("<think>a</th\u0131nk>{\"a\": 1}"));           // U+0131 点号 i
+	}
 }
