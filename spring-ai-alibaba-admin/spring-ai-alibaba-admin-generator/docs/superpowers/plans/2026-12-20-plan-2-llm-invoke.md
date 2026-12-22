@@ -24,7 +24,7 @@
 - 模型文本到 JSON 树一律经 `JsonRepair.loads`；JSON 值的类型与计划 1 的约定相同（`LinkedHashMap` / `ArrayList` / `String` / `Boolean` / `Double` / `Integer`·`Long`·`BigInteger`）。
 - **保密**：任何异常信息、日志、纠正消息里不得出现 API 密钥；解析失败时不得夹带被拒绝的响应原文（只写异常类名）。
 - 代码注释与 Javadoc 用中文；每个移植的方法 Javadoc 注明 Dify 来源（`@see runner.py:<行号> <函数名>`）。
-- 不新增第三方依赖；Maven 一律离线：`mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='<类名>' -Dsurefire.failIfNoSpecifiedTests=false`。
+- 不新增第三方依赖；Maven 一律离线：`mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='<类名>' -Dsurefire.failIfNoSpecifiedTests=false`。
 - 提交信息用 conventional commits，作用域 `llm` 或 `generator`，结尾带 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
 - 测试期望值来自 Dify 的实际行为：响应解析的期望值是用原版 `split_reasoning` + `json_repair` 实跑得到的；重试与纠正的断言移植自 `test_runner.py` 的 `TestBoundedFragmentRecovery` 与 `TestWorkflowGeneratorTransientRetry`。**实现与期望值不符时修实现，不改期望值。**
 - 测试里比较 JSON 时统一用 Jackson 的 `JsonNode` 相等（`ObjectMapper.readTree`），避免 `Integer`/`Long` 装箱差异造成误判。
@@ -52,14 +52,16 @@
   - `public record GenerateError(ErrorCode code, String detail, String nodeId)`：`static GenerateError of(ErrorCode code, String detail)`；`static GenerateError of(ErrorCode code, String detail, String nodeId)`（`nodeId` 为 `null` 或空串时存 `null`）；`Map<String, Object> toMap()`（`code` 为名称字符串；仅当 `nodeId` 非 `null` 时含 `node_id`）。
   - `public record GenerateResult(Map<String, Object> config, String appName, String icon, String message, String error, List<GenerateError> errors)`：`static GenerateResult empty()`；`static Map<String, Object> emptyConfig()`；`static Map<String, Object> defaultGlobalConfig()`；`GenerateResult withErrors(List<GenerateError> errors)`；`Map<String, Object> toMap()`（键序 `config, app_name, icon, message, error, errors`）。
   - `public record PlanEvent(String title, String description, String appName, String icon, List<Map<String, Object>> nodes, List<Map<String, Object>> startInputs)`：`Map<String, Object> toMap()`（键序 `title, description, app_name, icon, nodes, start_inputs`）。
-  - `public final class StageJsonException extends RuntimeException`：`final String stage` 字段；构造器 `(String stage, String detail)`，消息 = `stage + " JSON invalid: " + detail`。`StageSchemaException` 同理，消息 = `stage + " schema invalid: " + detail`。
+  - `public final class StageJsonException extends RuntimeException`：`public final String stage` 字段；构造器 `(String stage, String detail)`，消息 = `stage + " JSON invalid: " + detail`。`StageSchemaException` 同理，消息 = `stage + " schema invalid: " + detail`。
 - Consumes: 无。
 
 - [ ] **Step 1: 写失败的测试**
 
 ```java
 class GenerateResultTest {
-    private static JsonNode json(String text) { return JSON.readTree(text); }   // 类内静态 ObjectMapper
+    private static JsonNode json(String text) {                    // Jackson 2.17.3 的 readTree(String) 抛受检异常，实现时用 try/catch 包成 UncheckedIOException
+        return JSON.readTree(text);
+    }
 
     @Test void emptyResultCarriesTheAdminSkeleton() {
         GenerateResult r = GenerateResult.empty();
@@ -101,7 +103,7 @@ class GenerateResultTest {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='GenerateResultTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='GenerateResultTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败（类不存在）。
 
 - [ ] **Step 3: 实现**
@@ -111,8 +113,8 @@ Expected: 编译失败（类不存在）。
 
 - [ ] **Step 4: 运行测试与全量回归确认通过**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`
-Expected: 全过（原有 2201 个用例仍然全过）。
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test`
+Expected: 全过（原有 2201 个用例仍然全过；本任务的测试块是 5 个用例，所以全量为 2206）。
 
 - [ ] **Step 5: 提交**
 
@@ -199,7 +201,7 @@ git commit -m "feat(admin): add result envelope, plan event, error codes and sta
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='OpenAiCompatClientTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='OpenAiCompatClientTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败（`Message.system`、`finishReason`、超时构造器不存在）。
 
 - [ ] **Step 3: 实现**
@@ -212,7 +214,7 @@ Expected: 编译失败（`Message.system`、`finishReason`、超时构造器不�
 
 - [ ] **Step 4: 运行测试与全量回归确认通过**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test`
 Expected: 全过。
 
 - [ ] **Step 5: 提交**
@@ -287,7 +289,7 @@ class ResponseParserTest {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='ResponseParserTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='ResponseParserTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败（类不存在）。
 
 - [ ] **Step 3: 实现**
@@ -298,7 +300,7 @@ Expected: 编译失败（类不存在）。
 
 - [ ] **Step 4: 运行测试与全量回归确认通过**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test`
 Expected: 全过。
 
 - [ ] **Step 5: 提交**
@@ -456,7 +458,7 @@ void injectedBudgetRespectsTheModelMaximum(double maximum, int expected) {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='LlmInvokerTest,ParamClampTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='LlmInvokerTest,ParamClampTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败（类不存在）。
 
 - [ ] **Step 3: 实现**
@@ -469,7 +471,7 @@ Expected: 编译失败（类不存在）。
 
 - [ ] **Step 4: 运行测试与全量回归确认通过**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test`
 Expected: 全过；`generator/invoke`、`generator/planner` 两个新包出现，模块全量通过。
 
 - [ ] **Step 5: 提交**
