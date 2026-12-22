@@ -189,8 +189,9 @@ final class ObjectParser {
 	 */
 	static boolean mergeObjectArrayContinuation(JsonParser self, Map<String, Object> obj) {
 		String prevKey = obj.isEmpty() ? null : lastKey(obj);
-		// self.strict 恒为假，原版条件里的 self.strict 删去
-		if (prevKey == null || !(obj.get(prevKey) instanceof List)) {
+		// self.strict 恒为假，原版条件里的 self.strict 删去。
+		// 原版写的是 `not prev_key`：空字符串在 Python 里是假值，所以"上一个键是空字符串"时也不做并入
+		if (prevKey == null || prevKey.isEmpty() || !(obj.get(prevKey) instanceof List)) {
 			return false;
 		}
 

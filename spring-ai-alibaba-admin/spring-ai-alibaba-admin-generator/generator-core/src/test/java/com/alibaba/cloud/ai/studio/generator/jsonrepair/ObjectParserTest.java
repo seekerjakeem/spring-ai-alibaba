@@ -103,4 +103,14 @@ class ObjectParserTest {
 		assertEquals(List.of(obj("a", Integer.valueOf(2))), repair("[{\"a\": 1, \"a\": 2}]"));
 	}
 
+	// 键是空字符串时不做"数组续行"的并入：原版的条件是 `not prev_key`，空字符串在 Python 里是假值，所以跳过
+	@Test
+	void arrayContinuationIsSkippedWhenThePreviousKeyIsEmpty() {
+		assertEquals(obj("", List.of(Integer.valueOf(1))), repair("{\"\": [1], [2]}"));
+		assertEquals(obj("", List.of(Integer.valueOf(1), Integer.valueOf(2))), repair("{\"\": [1, 2], [3, 4]}"));
+		assertEquals(obj("a", List.of(Integer.valueOf(1)), "", List.of(Integer.valueOf(2))), repair("{\"a\": [1], \"\": [2]}"));
+		// 上一个键不是空字符串时照常并入
+		assertEquals(obj("a", List.of(Integer.valueOf(1), Integer.valueOf(2))), repair("{\"a\": [1], [2]}"));
+	}
+
 }
