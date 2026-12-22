@@ -3,7 +3,8 @@
 The port implements only the `loads()` path: no schema, no strict mode, no stream-stable mode,
 no repair log, no file input, no custom dump arguments. A function is NOT portable if its own body
 uses one of those, or uses a construct the port does not have (the file wrapper, monkeypatch,
-a subprocess). Everything else is portable.
+a subprocess). Everything else is portable -- including functions that pass `skip_json_loads`, which
+the port exposes as `JsonRepair.loads(x, true)`.
 
 Usage (paths are arguments; nothing is imported from the current directory):
 
@@ -16,8 +17,9 @@ import ast, os, sys, collections
 D = sys.argv[1]
 TESTS = ('test_json_repair.py', 'test_parse_string.py', 'test_parse_object.py',
          'test_parse_array.py', 'test_parse_comment.py', 'test_parse_number.py')
+# 移植提供 loads(x, true)（跳过严格解析的快路径），所以 skip_json_loads 不是排除理由
 BAD_KW = {'logging', 'schema', 'schema_repair_mode', 'stream_stable', 'ensure_ascii',
-          'skip_json_loads', 'json_fd', 'chunk_length', 'strict'}
+          'json_fd', 'chunk_length', 'strict'}
 BAD_TOK = ('StringFileWrapper', 'monkeypatch', 'subprocess', 'tmp_path')
 CALLS = {'repair_json', 'loads', 'loads_repair'}
 

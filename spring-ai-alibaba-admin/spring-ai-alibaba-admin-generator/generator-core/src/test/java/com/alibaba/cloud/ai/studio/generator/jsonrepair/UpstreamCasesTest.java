@@ -2,13 +2,11 @@ package com.alibaba.cloud.ai.studio.generator.jsonrepair;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,55 +25,51 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.alibaba.cloud.ai.studio.generator.jsonrepair.ObjectValueContext.InlineContainerUpdate;
 
 /**
- * 上游 json-repair 0.60.1 测试集里可以搬运的 85 个函数，逐条改写成这个模块的具名测试。
+ * 上游 json-repair 0.60.1 测试集里可以搬运的 97 个函数，逐条改写成这个模块的具名测试。
  *
  * <p>
  * 用例清单不是手工圈定的：{@code tools/upstream_test_inventory.py} 扫描 {@code tests/} 下的六个测试模块，
- * 凡是函数体不依赖移植没有的东西的就列出来（85 个），其余 27 个被排除。下面按来源文件分组，逐个函数记下
+ * 凡是函数体不依赖移植没有的东西的就列出来（97 个），其余 15 个被排除。下面按来源文件分组，逐个函数记下
  * 排除的原因：
  *
  * <ul>
- * <li><b>tests/test_json_repair.py</b>（共 13 个函数，排除 5 个）
+ * <li><b>tests/test_json_repair.py</b>（共 13 个函数，搬运 9 个，排除 4 个）
  * <ul>
  * <li>{@code test_valid_json_fast_path_does_not_initialize_repair_parser}：用 {@code monkeypatch} 替换模块里的
  * {@code JSONParser}，移植没有这个名字可以替换（移植的分流写在 {@link JsonRepair#loads} 里）。</li>
- * <li>{@code test_repair_json_skip_json_loads}、{@code test_parse_string.py} 的 {@code test_escaping} 等：
- * 用 {@code skip_json_loads} 参数；移植把这个开关做成了 {@link JsonRepair#loads(String, boolean)} 的第二个参数，
- * 不是同名关键字参数，函数体里的关键字断言照搬不了（其中不依赖日志的断言已经由别的用例覆盖）。</li>
  * <li>{@code test_ensure_ascii}：断言 {@code ensure_ascii=False}，是 {@code json.dumps} 的参数，移植只做
  * {@code loads()} 路径，没有字符串返回形式。</li>
  * <li>{@code test_stream_stable}：断言 {@code stream_stable=True} 的模式，移植不含这个模式。</li>
  * <li>{@code test_logging}：断言修复日志，移植不含日志。</li>
  * </ul>
  * </li>
- * <li><b>tests/test_parse_string.py</b>（共 77 个函数，排除 12 个）：{@code test_parse_string_logs_invalid_code_fences}、
- * {@code test_parse_string_fast_path_keeps_clean_values_log_free}、
- * {@code test_parse_string_fast_path_falls_back_for_escapes_with_logs}（都断言修复日志）；
- * {@code test_escaping}、{@code test_parse_string_keeps_inline_object_literal_after_comma}、
- * {@code test_parse_string_keeps_inline_object_literal_before_next_member}、
- * {@code test_parse_string_object_value_brace_heuristics}、
- * {@code test_parse_string_preserves_escaped_braces_after_comma_group}、
- * {@code test_parse_string_preserves_latex_command_after_bracketed_comma}、
- * {@code test_parse_string_keeps_latex_braces_before_inline_object_literal}、
- * {@code test_parse_string_missing_quotes_object_value_stops_at_quote_fragment}（都用 {@code skip_json_loads} 参数）；
- * {@code test_parse_string_fast_path_string_wrapper_fallbacks}（用 {@code StringFileWrapper}，移植没有文件包装类型）。</li>
- * <li><b>tests/test_parse_object.py</b>（共 7 个函数，排除 5 个）：{@code test_parse_object_preserves_backslash_escaped_keys}、
+ * <li><b>tests/test_parse_string.py</b>（共 77 个函数，搬运 73 个，排除 4 个）
+ * <ul>
+ * <li>{@code test_parse_string_logs_invalid_code_fences}、{@code test_parse_string_fast_path_keeps_clean_values_log_free}、
+ * {@code test_parse_string_fast_path_falls_back_for_escapes_with_logs}：都断言修复日志。</li>
+ * <li>{@code test_parse_string_fast_path_string_wrapper_fallbacks}：用 {@code StringFileWrapper}，
+ * 移植没有文件包装类型。</li>
+ * </ul>
+ * </li>
+ * <li><b>tests/test_parse_object.py</b>（共 7 个函数，搬运 4 个，排除 3 个）：
+ * {@code test_parse_object_preserves_backslash_escaped_keys}、
  * {@code test_parse_object_empty_object_classifier_keeps_objectish_inputs}、
- * {@code test_parse_object_empty_object_classifier_keeps_array_fallback_for_backslash_noise}（都断言修复日志）；
- * {@code test_parse_object_edge_cases}、{@code test_parse_object_empty_object_array_fallback_preserves_legacy_key_context}
- * （都用 {@code skip_json_loads} 参数）。</li>
- * <li><b>tests/test_parse_array.py</b>（共 8 个函数，排除 1 个）：{@code test_parse_array_mismatched_parenthesis_still_logs_missing_bracket}
- * 断言修复日志。</li>
- * <li><b>tests/test_parse_comment.py</b>（共 5 个函数，排除 4 个）：{@code test_line_comment_brackets_do_not_trigger_empty_object_array_fallback}、
+ * {@code test_parse_object_empty_object_classifier_keeps_array_fallback_for_backslash_noise}（都断言修复日志）。</li>
+ * <li><b>tests/test_parse_array.py</b>（共 8 个函数，搬运 7 个，排除 1 个）：
+ * {@code test_parse_array_mismatched_parenthesis_still_logs_missing_bracket} 断言修复日志。</li>
+ * <li><b>tests/test_parse_comment.py</b>（共 5 个函数，搬运 2 个，排除 3 个）：
+ * {@code test_line_comment_brackets_do_not_trigger_empty_object_array_fallback}、
  * {@code test_block_comment_brackets_do_not_trigger_empty_object_array_fallback}、
- * {@code test_parse_many_top_level_comments_without_recursion_error}（都断言修复日志）；
- * {@code test_line_comment_brackets_do_not_close_array_items}（用 {@code skip_json_loads} 参数）。</li>
- * <li><b>tests/test_parse_number.py</b>（共 2 个函数，一个都没排除）。</li>
+ * {@code test_parse_many_top_level_comments_without_recursion_error}（都断言修复日志）。</li>
+ * <li><b>tests/test_parse_number.py</b>（共 2 个函数，搬运 2 个，一个都没排除）。</li>
  * </ul>
  *
  * <p>
+ * 排除的 15 个按原因汇总：11 个断言修复日志、1 个依赖文件包装类型（{@code StringFileWrapper}）、
+ * 1 个运行时替换代码（{@code monkeypatch}）、1 个 {@code ensure_ascii} 参数、1 个 {@code stream_stable} 模式。
  * 这些都不搬的理由是同一个：移植只做 {@code loads()} 路径（无 schema、非 strict、非 stream_stable、不开日志、
- * 不读文件、没有自定义序列化参数），上面每一类的断言都落在没被移植的那部分上。
+ * 不读文件、没有自定义序列化参数），上面每一类的断言都落在没被移植的那部分上。清单工具只统计上面这六个文件；
+ * {@code tests/test_type_inference.py} 不在这个统计里。
  *
  * <p>
  * 断言按上游的两种写法改写：上游用 {@code return_objects=True} 比较 Python 值时，这里比较 Java 值；
@@ -114,7 +108,25 @@ class UpstreamCasesTest {
 
 	/** 上游断言 "输出等于这段 JSON 文本"：把实际结果与期望文本都规范化成 JSON 树再比。 */
 	private static void assertRepairsTo(String expectedJson, String input) {
-		Object actual = repair(input);
+		assertRepairsToWith(repair(input), expectedJson, input);
+	}
+
+	/** 上游断言 "输出等于这段 JSON 文本"，但走修复路径（{@code skip_json_loads=True}）。 */
+	private static void assertRepairsToSkipFastPath(String expectedJson, String input) {
+		assertRepairsToWith(repairSkipFastPath(input), expectedJson, input);
+	}
+
+	/** 上游断言 "输出等于这段 JSON 文本"，默认路径与修复路径都要给同一个结果。 */
+	private static void assertRepairsBothWaysTo(String expectedJson, String input) {
+		assertRepairsToWith(repair(input), expectedJson, input);
+		assertRepairsToWith(repairSkipFastPath(input), expectedJson, input);
+	}
+
+	/**
+	 * {@link #assertRepairsTo} 的实体：把实际结果与期望文本都规范化成 JSON 树再比，不做逐字比较
+	 * （Python 与 Java 打印浮点数的形式不同）。
+	 */
+	private static void assertRepairsToWith(Object actual, String expectedJson, String input) {
 		JsonNode expected;
 		try {
 			expected = TREE_MAPPER.readTree(expectedJson);
@@ -270,6 +282,24 @@ class UpstreamCasesTest {
         }
 
         /**
+         * 上游 {@code test_repair_json_skip_json_loads}。
+         * @see tests/test_json_repair.py:195 test_repair_json_skip_json_loads
+         */
+        @Test
+        void repairJsonSkipJsonLoads() {
+            assertRepairsToSkipFastPath("{\"key\": true, \"key2\": false, \"key3\": null}",
+                    "{\"key\": true, \"key2\": false, \"key3\": null}");
+            assertEquals(obj("key", Boolean.TRUE, "key2", Boolean.FALSE, "key3", null),
+                    repairSkipFastPath("{\"key\": true, \"key2\": false, \"key3\": null}"),
+                    "{\"key\": true, \"key2\": false, \"key3\": null}");
+            assertRepairsToSkipFastPath("{\"key\": true, \"key2\": false, \"key3\": \"\"}",
+                    "{\"key\": true, \"key2\": false, \"key3\": }");
+            assertEquals(obj("key", Boolean.TRUE, "key2", Boolean.FALSE, "key3", ""),
+                    repairSkipFastPath("{\"key\": true, \"key2\": false, \"key3\": }"),
+                    "{\"key\": true, \"key2\": false, \"key3\": }");
+        }
+
+        /**
          * 上游 {@code test_repair_json_normalizes_real_parser_recursion_error}。
          * @see tests/test_json_repair.py:235 test_repair_json_normalizes_real_parser_recursion_error
          */
@@ -324,6 +354,25 @@ class UpstreamCasesTest {
             assertRepairsTo("{\"key\": \"v\\\"alu\\\"e\"}", "{\"key\": \"v\"alu\"e\"} key:");
             assertRepairsTo("{\"key\": \"v\\\"alue\", \"key2\": \"value2\"}", "{\"key\": \"v\"alue\", \"key2\": \"value2\"}");
             assertRepairsTo("[{\"key\": \"v\\\"alu,e\", \"key2\": \"value2\"}]", "[{\"key\": \"v\"alu,e\", \"key2\": \"value2\"}]");
+        }
+
+        /**
+         * 上游 {@code test_escaping}（第 7 条走跳过快路径，其余走默认路径）。
+         * @see tests/test_parse_string.py:84 test_escaping
+         */
+        @Test
+        void escaping() {
+            assertEquals("", repair("'\"'"), "'\"'");
+            assertRepairsTo("{\"key\": \"string\\\"\\n\\t\\\\le\"}", "{\"key\": 'string\"\n\t\\le'");
+            assertRepairsTo(
+                    "{\"real_content\": \"Some string: Some other string \\t Some string <a href=\\\"https://domain.com\\\">Some link</a>\"}",
+                    "{\"real_content\": \"Some string: Some other string \\t Some string <a href=\\\"https://domain.com\\\">Some link</a>\"");
+            assertRepairsTo("{\"key_1\": \"value\"}", "{\"key_1\n\": \"value\"}");
+            assertRepairsTo("{\"key\\t_\": \"value\"}", "{\"key\t_\": \"value\"}");
+            assertRepairsTo("{\"key\": \"value\"}", "{\"key\": 'value'}");
+            assertRepairsToSkipFastPath("{\"key\": \"value\"}", "{\"key\": \"\\u0076\\u0061\\u006C\\u0075\\u0065\"}");
+            assertRepairsTo("{\"key\": \"valu'e\"}", "{\"key\": \"valu\\'e\"}");
+            assertRepairsTo("{\"key\": \"{\\\"key\\\": 1, \\\"key2\\\": 1}\"}", "{'key': \"{\\\"key\\\": 1, \\\"key2\\\": 1}\"}");
         }
 
         /**
@@ -490,6 +539,89 @@ class UpstreamCasesTest {
         void parseStringFastPathRejectsAmbiguousTopLevelTrailingText() {
             JsonParser parser = new JsonParser("\"value\" trailing");
             assertNull(StringParser.tryParseSimpleQuotedString(parser));
+        }
+
+        /**
+         * 上游 {@code test_parse_string_keeps_inline_object_literal_after_comma}：默认路径与跳过快路径都要给同一个结果。
+         * @see tests/test_parse_string.py:294 test_parse_string_keeps_inline_object_literal_after_comma
+         */
+        @Test
+        void parseStringKeepsInlineObjectLiteralAfterComma() {
+            String raw = "{\"x\": \"However, the provided user answer is {\"blank_1\": \"music\"}, which is not a plain string\"}";
+            String expected = "{\"x\": \"However, the provided user answer is {\\\"blank_1\\\": \\\"music\\\"}, which is not a plain string\"}";
+            assertRepairsBothWaysTo(expected, raw);
+        }
+
+        /**
+         * 上游 {@code test_parse_string_keeps_inline_object_literal_before_next_member}：带 parametrize 的用例，两组输入合成一个方法（默认路径与跳过快路径都要给同一个结果）。
+         * @see tests/test_parse_string.py:302 test_parse_string_keeps_inline_object_literal_before_next_member
+         */
+        @Test
+        void parseStringKeepsInlineObjectLiteralBeforeNextMember() {
+            List<Object[]> cases = List.of(
+                    new Object[] { "{\"x\": \"a, {\"k\": 1}, \"y\": 2}",
+                            "{\"x\": \"a, {\\\"k\\\": 1}\", \"y\": 2}" },
+                    new Object[] { "{\"x\": \"a, {\"k\": {\"n\": 1}}, \"y\": 2}",
+                            "{\"x\": \"a, {\\\"k\\\": {\\\"n\\\": 1}}\", \"y\": 2}" });
+            for (Object[] c : cases) {
+                assertRepairsBothWaysTo((String) c[1], (String) c[0]);
+            }
+        }
+
+        /**
+         * 上游 {@code test_parse_string_object_value_brace_heuristics}：带 parametrize 的用例，四组输入合成一个方法（都走跳过快路径、比较对象）。
+         * @see tests/test_parse_string.py:319 test_parse_string_object_value_brace_heuristics
+         */
+        @Test
+        void parseStringObjectValueBraceHeuristics() {
+            List<Object[]> cases = List.of(
+                    new Object[] { "{\"key\": \"value}\\\\\"more\"}", obj("key", "value}\"more") },
+                    new Object[] { "{\"key\": \"value} \"tail}", obj("key", "value} ") },
+                    new Object[] { "{\"key\": \"value} \"tail\" more}", obj("key", "value} \"tail\" more") },
+                    new Object[] { "{\"key\": \"value} key2: value2}", obj("key", "value") });
+            for (Object[] c : cases) {
+                assertEquals(c[1], repairSkipFastPath((String) c[0]), (String) c[0]);
+            }
+        }
+
+        /**
+         * 上游 {@code test_parse_string_preserves_escaped_braces_after_comma_group}。
+         * @see tests/test_parse_string.py:331 test_parse_string_preserves_escaped_braces_after_comma_group
+         */
+        @Test
+        void parseStringPreservesEscapedBracesAfterCommaGroup() {
+            String raw = "{ \"key\": \"\\\\{1,2\\\\} \\\\{3\\\\}\" }";
+            assertEquals(obj("key", "\\{1,2\\} \\{3\\}"), repairSkipFastPath(raw), raw);
+        }
+
+        /**
+         * 上游 {@code test_parse_string_preserves_latex_command_after_bracketed_comma}。
+         * @see tests/test_parse_string.py:337 test_parse_string_preserves_latex_command_after_bracketed_comma
+         */
+        @Test
+        void parseStringPreservesLatexCommandAfterBracketedComma() {
+            String raw = "{ \"key\": \"x [0,2] f(-\\\\frac{3}{4})\" }";
+            assertEquals(obj("key", "x [0,2] f(-\\frac{3}{4})"), repairSkipFastPath(raw), raw);
+        }
+
+        /**
+         * 上游 {@code test_parse_string_keeps_latex_braces_before_inline_object_literal}。
+         * @see tests/test_parse_string.py:343 test_parse_string_keeps_latex_braces_before_inline_object_literal
+         */
+        @Test
+        void parseStringKeepsLatexBracesBeforeInlineObjectLiteral() {
+            String raw = "{ \"llm_reason\": \"curve $C: \\\\frac{x^2}{m}$ answer is {\"blank_1\": \"5\"}, correct is 4.\", \"llm_answer\": \"4\" }";
+            assertEquals(obj("llm_reason", "curve $C: \\frac{x^2}{m}$ answer is {\"blank_1\": \"5\"}, correct is 4.", "llm_answer", "4"),
+                    repairSkipFastPath(raw), raw);
+        }
+
+        /**
+         * 上游 {@code test_parse_string_missing_quotes_object_value_stops_at_quote_fragment}。
+         * @see tests/test_parse_string.py:352 test_parse_string_missing_quotes_object_value_stops_at_quote_fragment
+         */
+        @Test
+        void parseStringMissingQuotesObjectValueStopsAtQuoteFragment() {
+            assertEquals(obj("0", "a"), repairSkipFastPath("{0:a\"0\""), "{0:a\"0\"");
         }
 
         /**
@@ -1027,6 +1159,59 @@ class UpstreamCasesTest {
         }
 
         /**
+         * 上游 {@code test_parse_object_edge_cases}：36 条断言，前 34 条走默认路径，最后 2 条走跳过快路径。
+         * @see tests/test_parse_object.py:23 test_parse_object_edge_cases
+         */
+        @Test
+        void parseObjectEdgeCases() {
+            assertRepairsTo("{\"foo\": []}", "{foo: [}");
+            assertRepairsTo("{\"\": \"value\"}", "{\"\": \"value\"");
+            assertRepairsTo("{\"key\": \"v\\\"alue\\\"\"}", "{\"key\": \"v\"alue\"}");
+            assertRepairsTo("{\"value_1\": true, \"value_2\": \"data\"}", "{\"value_1\": true, COMMENT \"value_2\": \"data\"}");
+            assertRepairsTo("{\"value_1\": true, \"value_2\": \"data\"}", "{\"value_1\": true, SHOULD_NOT_EXIST \"value_2\": \"data\" AAAA }");
+            assertRepairsTo("{\"\": true, \"key2\": \"value2\"}", "{\"\" : true, \"key2\": \"value2\"}");
+            assertRepairsTo("{\"answer\": [{\"traits\": \"Female aged 60+\", \"answer1\": \"5\"}]}", "{\"\"answer\"\":[{\"\"traits\"\":''Female aged 60+'',\"\"answer1\"\":\"\"5\"\"}]}");
+            assertRepairsTo("{\"words\": \"abcdef\", \"numbers\": 12345, \"words2\": \"ghijkl\"}", "{ \"words\": abcdef\", \"numbers\": 12345\", \"words2\": ghijkl\" }");
+            assertRepairsTo("{\"number\": 1, \"reason\": \"According...\", \"ans\": \"YES\"}", "{\"number\": 1,\"reason\": \"According...\"\"ans\": \"YES\"}");
+            assertRepairsTo("{\"a\": \"{ b\"}", "{ \"a\" : \"{ b\": {} }\" }");
+            assertRepairsTo("{\"b\": \"xxxxx\"}", "{\"b\": \"xxxxx\" true}");
+            assertRepairsTo("{\"key\": \"Lorem \\\"ipsum\\\" s,\"}", "{\"key\": \"Lorem \"ipsum\" s,\"}");
+            assertRepairsTo("{\"lorem\": \"ipsum, sic, datum.\"}", "{\"lorem\": ipsum, sic, datum.\",}");
+            assertRepairsTo("{\"lorem\": \"sic tamet.\", \"ipsum\": \"sic tamet\", \"sic\": \"ipsum\"}", "{\"lorem\": sic tamet. \"ipsum\": sic tamet, quick brown fox. \"sic\": ipsum}");
+            assertRepairsTo("{\"lorem_ipsum\": \"sic tamet, quick brown fox.\"}", "{\"lorem_ipsum\": \"sic tamet, quick brown fox. }");
+            assertRepairsTo("{\"key\": \"value\", \" key2\": \"value2\"}", "{\"key\":value, \" key2\":\"value2\" }");
+            assertRepairsTo("{\"key\": \"value\", \"key2\": \"value2\"}", "{\"key\":value \"key2\":\"value2\" }");
+            assertRepairsTo("{\"text\": \"words{words in brackets}more words\"}", "{'text': 'words{words in brackets}more words'}");
+            assertRepairsTo("{\"text\": \"words{words in brackets}\"}", "{text:words{words in brackets}}");
+            assertRepairsTo("{\"text\": \"words{words in brackets}m\"}", "{text:words{words in brackets}m}");
+            assertRepairsTo("{\"key\": \"value, value2\"}", "{\"key\": \"value, value2\"```");
+            assertRepairsTo("{\"key\": \"value\"}", "{\"key\": \"value}```");
+            assertRepairsTo("{\"key\": \"value\", \"key2\": \"value2\"}", "{key:value,key2:value2}");
+            assertRepairsTo("{\"key\": \"value\"}", "{\"key:\"value\"}");
+            assertRepairsTo("{\"key\": \"value\"}", "{\"key:value}");
+            assertRepairsTo("[{\"lorem\": {\"ipsum\": \"sic\"}}, {\"lorem\": {\"ipsum\": \"sic\"}}]", "[{\"lorem\": {\"ipsum\": \"sic\"}, \"\"\"\" \"lorem\": {\"ipsum\": \"sic\"}]");
+            assertRepairsTo("{\"key\": [\"arrayvalue\", \"arrayvalue1\", \"arrayvalue2\"], \"key3\": \"value3\"}", "{ \"key\": [\"arrayvalue\"], [\"arrayvalue1\"], [\"arrayvalue2\"], \"key3\": \"value3\" }");
+            assertRepairsTo("{\"key\": [[1, 2, 3], \"a\", \"b\", [4, 5, 6], [7, 8, 9]]}", "{ \"key\": [[1, 2, 3], \"a\", \"b\"], [[4, 5, 6], [7, 8, 9]] }");
+            assertRepairsTo("{\"key\": [\"arrayvalue\"], \"key3\": \"value3\", \"arrayvalue1\": \"\"}", "{ \"key\": [\"arrayvalue\"], \"key3\": \"value3\", [\"arrayvalue1\"] }");
+            assertRepairsTo("{\"key\": \"{\\\"key\\\":[\\\"value\\\"],\\\"key2\\\":\\\"value2\\\"}\"}", "{\"key\": \"{\\\\\"key\\\\\\\":[\\\"value\\\\\\\"],\\\"key2\\\":\"value2\"}\"}");
+            assertRepairsTo("{\"key\": \"\", \"key2\": \"value2\"}", "{\"key\": , \"key2\": \"value2\"}");
+            assertRepairsTo("{\"array\": [{\"key\": \"value\"}], \"key2\": \"value2\"}", "{\"array\":[{\"key\": \"value\"], \"key2\": \"value2\"}");
+            assertRepairsTo("[{\"key\": \"value\"}, {\"key\": \"value\"}]", "[{\"key\":\"value\"}},{\"key\":\"value\"}]");
+            assertRepairsTo("{\"key\": [{\"a\": {\"duplicated_key\": \"duplicated_value\"}}]}", "{'key': ['a':{'duplicated_key': 'duplicated_value', 'duplicated_key': 'duplicated_value'}]}");
+            assertEquals(list(obj("b", "v2")), repairSkipFastPath("[{\"b\":\"v2\",\"b\":\"v2\"}]"), "[{\"b\":\"v2\",\"b\":\"v2\"}]");
+            assertEquals(list("item1", "item2", "item3"), repairSkipFastPath("{'item1', 'item2', 'item3'}"), "{'item1', 'item2', 'item3'}");
+        }
+
+        /**
+         * 上游 {@code test_parse_object_empty_object_array_fallback_preserves_legacy_key_context}。
+         * @see tests/test_parse_object.py:137 test_parse_object_empty_object_array_fallback_preserves_legacy_key_context
+         */
+        @Test
+        void parseObjectEmptyObjectArrayFallbackPreservesLegacyKeyContext() {
+            assertEquals(list(list(Integer.valueOf(5))), repairSkipFastPath("[{5}s "), "[{5}s ");
+        }
+
+        /**
          * 上游 {@code test_parse_object_merge_at_the_end}。
          * @see tests/test_parse_object.py:141 test_parse_object_merge_at_the_end
          */
@@ -1176,6 +1361,17 @@ class UpstreamCasesTest {
             assertRepairsTo("{\"key\": {\"key2\": \"value2\"}, \"key3\": \"value3\"}", "{ \"key\": { \"key2\": \"value2\" /* comment */ }, \"key3\": \"value3\" }");
             assertRepairsTo("[\"value\", \"value2\"]", "[ \"value\", /* comment */ \"value2\" ]");
             assertRepairsTo("{\"key\": \"value\"}", "{ \"key\": \"value\" /* comment");
+        }
+
+        /**
+         * 上游 {@code test_line_comment_brackets_do_not_close_array_items}：多行输入逐字符照搬（含缩进与换行）。
+         * @see tests/test_parse_comment.py:38 test_line_comment_brackets_do_not_close_array_items
+         */
+        @Test
+        void lineCommentBracketsDoNotCloseArrayItems() {
+            String raw = "\n    {\n        \"Changes\": [\n            //object a\n            {\n                \"Action\": \"1\"\n            },\n            //object b ]\n            {\n                \"Action\": \"2\"\n            },\n            //object c ]\n            {\n                \"Action\": \"3\"\n            }\n        ]\n    }\n    ";
+            assertEquals(obj("Changes", list(obj("Action", "1"), obj("Action", "2"), obj("Action", "3"))),
+                    repairSkipFastPath(raw), raw);
         }
 
     }
