@@ -39,6 +39,10 @@ public interface LlmClient {
 	 * Dify 侧是 {@code {"role": ..., "content": ...}} 的字典；这里用 record 承载，并提供 {@link #system(String)}、
 	 * {@link #user(String)} 两个构造入口。
 	 *
+	 * <p>
+	 * 这两个入口与 {@link #toMap()} 都是 {@code public}：下游的 {@code generator.invoke} 与流水线包在别的包里
+	 * 构造消息，包内可见会让它们编译不过。
+	 *
 	 * @param role 角色，本流水线只用到 {@code "system"} 与 {@code "user"}
 	 * @param content 消息正文
 	 */
@@ -49,7 +53,7 @@ public interface LlmClient {
 		 * @param content 消息正文
 		 * @return 角色为 {@code "system"} 的消息
 		 */
-		static Message system(String content) {
+		public static Message system(String content) {
 			return new Message("system", content);
 		}
 
@@ -58,7 +62,7 @@ public interface LlmClient {
 		 * @param content 消息正文
 		 * @return 角色为 {@code "user"} 的消息
 		 */
-		static Message user(String content) {
+		public static Message user(String content) {
 			return new Message("user", content);
 		}
 
@@ -66,7 +70,7 @@ public interface LlmClient {
 		 * 转成请求体里的消息字典，键序为 {@code role}、{@code content}（与 Dify 发出的顺序一致）。
 		 * @return 每次调用新建的 {@link LinkedHashMap}
 		 */
-		Map<String, String> toMap() {
+		public Map<String, String> toMap() {
 			Map<String, String> map = new LinkedHashMap<>();
 			map.put("role", role);
 			map.put("content", content);
