@@ -575,13 +575,17 @@ class UpstreamCasesTest {
         @Test
         void parseStringObjectValueBraceHeuristics() {
             List<Object[]> cases = List.of(
-                    new Object[] { "{\"key\": \"value}\\\\\"more\"}", obj("key", "value}\"more") },
+                    new Object[] { "{\"key\": \"value}\\\\\\\"more\"}", obj("key", "value}\"more") },
                     new Object[] { "{\"key\": \"value} \"tail}", obj("key", "value} ") },
                     new Object[] { "{\"key\": \"value} \"tail\" more}", obj("key", "value} \"tail\" more") },
                     new Object[] { "{\"key\": \"value} key2: value2}", obj("key", "value") });
             for (Object[] c : cases) {
                 assertEquals(c[1], repairSkipFastPath((String) c[0]), (String) c[0]);
             }
+            // 上游这一组只断言修复路径。默认路径的结果不同：原版实测 repair_json 得
+            // {'key': 'value}\"more'}，即值里保留一个反斜杠（修复路径则把它去掉）。
+            // 所以这里补一条默认路径断言——上面那条输入要不是三个反斜杠就测不到这个差别。
+            assertEquals(obj("key", "value}\\\"more"), repair("{\"key\": \"value}\\\\\\\"more\"}"));
         }
 
         /**
