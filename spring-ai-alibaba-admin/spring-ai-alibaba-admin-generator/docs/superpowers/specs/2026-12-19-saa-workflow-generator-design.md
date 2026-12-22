@@ -175,6 +175,26 @@ Dify 的多检索扇入修复、`sys.query` 改写、start 的 file/select 规�
 - `JsonRepair.loads`：先按标准 JSON 解析（接受 `NaN`/`Infinity`，重复键后者覆盖），失败才走移植的修复解析器。解析器异常信息里不夹带响应原文。
 - 密钥解析顺序（CLI）：环境变量 `SAAGEN_LLM_API_KEY` → `~/.claude/settings.json` 的 `env.ANTHROPIC_AUTH_TOKEN` → `--api-key-file`。任何日志、输出文件、异常信息里不得出现密钥。
 
+### 8.1 为什么不用仓库里现成的 OpenAI 通路（可选替换路径）
+
+仓库里已经有三样东西能发 OpenAI 兼容请求，都查过（2026-12-22）：
+
+| 现成物 | 位置 | 是什么 |
+| --- | --- | --- |
+| `OpenAiApi` / `OpenAiChatModel` / `OpenAiChatOptions` | Spring AI 框架（admin 的 `server-core`、`server-start` 已依赖 `spring-ai-openai`） | 官方的 OpenAI 兼容实现，`baseUrl` + `apiKey` + 模型名即可指向任何兼容端点 |
+| `OpenAiChatClientFactory` | `spring-ai-alibaba-admin-server-start/.../service/client/` | admin 自己包的一层，把参数映射到 `OpenAiChatOptions` |
+| `ModelFactory` + `ModelExecuteManager` | admin `server-core` | admin 的统一模型入口，按 provider 取 `ChatModel`；`ModelExecuteManager.stream(...)` 执行调用 |
+
+**为什么不换**（三条，按重量排序）：
+
+1. **分层约束**：`generator-core` 只依赖 Jackson，`GeneratorLayeringTest` 机械禁止它 import admin 与 Spring。换成 Spring AI 的 `OpenAiChatModel` 会把 Spring 拖进 core，直接违反这条边界。
+2. **逐函数可核对性**：`OpenAiCompatClient` 要承载 Dify 的三个行为——① 把 HTTP 错误分成瞬态/永久（§8 的 GLM 映射）；② 异常文案先把密钥涂成 `***` 再截断；③ 取出 token 用量与 `finish_reason`。这三件事在现成通路里都没有：`ModelExecuteManager` 里没有任何 retry / 429 / timeout / catch；Spring AI 抛的是它自己的异常类型，要映射到 Dify 的四类得另写一层；异常里的服务端返回体要自己涂密钥。换掉之后，"与 Dify 一致"会从"能逐行核对"变成"需要论证"。
+3. **测试成本**：现在的测试用本地 `HttpServer` 假服务，离线、能精确断言请求体与每种状态码的分类。换成 Spring AI 要接它的 mock 体系，验证更间接。
+
+**要换的正确做法**：在 `generator-integration`（那一层本来就允许依赖 admin）里实现一个新的 `LlmClient`，内部走 `ModelFactory` / `OpenAiChatClientFactory`，而 §8 的错误分类与密钥涂改**继续留在外面**（即包住那个实现，或抽成装饰器）。`generator-core` 只认 `LlmClient` 接口，所以换实现不动 core——接口抽象就是为这个留的。
+
+**两个适配注意**：admin 那套走 Spring AI 的流式接口（`Flux<AgentResponse>`），本设计是非流式，适配时要显式收流并取出正文与用量；`InvokeConnectionError` / `InvokeServerUnavailableError` / `InvokeRateLimitError` 的重试语义在 Spring AI 里没有对应物，不能指望它替我们重试。
+
 ## 9. admin 引擎适配规则
 
 ### 9.1 词表（Planner 可选的 18 种）
