@@ -1,6 +1,7 @@
 package com.alibaba.cloud.ai.studio.generator.generator.invoke;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -147,6 +148,45 @@ class LlmInvokerTest {
 				cn.lastMessageOfCall(2).content());
 	}
 
+	/** 参数原样转发给客户端；{@code params} 为 {@code null} 时也原样传（不换成空 Map）。 */
+	@Test void forwardsParamsUnchangedAndPassesNullThrough() {
+		ScriptedLlm llm = new ScriptedLlm().respond("{\"a\": 1}");
+		Map<String, Object> params = new java.util.LinkedHashMap<>();
+		params.put("temperature", 0.2);
+		params.put("max_tokens", 1024);
+		LlmInvoker.invokeAndParseJson(llm, msgs(), params, "Planner", null, null, sleeper);
+		assertEquals(params, llm.paramLists.get(0));
+		assertEquals(0.2, llm.paramLists.get(0).get("temperature"));
+		ScriptedLlm nullParams = new ScriptedLlm().respond("ok");
+		LlmInvoker.invokeWithRetry(nullParams, msgs(), null, "Planner", sleeper);
+		assertNull(nullParams.paramLists.get(0));
+	}
+	/** 未识别的异常也算"解析失败"（Dify 的 {@code except Exception}），但文案里只带类名、不带原文。 */
+	@Test void unlistedParserExceptionIsTreatedAsParseFailure() {
+		// 两次尝试都抛同一个异常：脚本里写两条，才能走到第 2 次尝试
+		ScriptedLlm llm = new ScriptedLlm().respond("x");
+		assertThrows(StageJsonException.class, () -> LlmInvoker.invokeAndParseJson(llm, msgs(), Map.of(), "Planner",
+				null, t -> { throw new IllegalStateException("private-text"); }, sleeper));
+		assertEquals(2, llm.calls);
+		assertEquals("INVALID_JSON", tree(llm.lastMessageOfCall(2).content()).get("code").asText());
+		assertEquals("Planner JSON invalid: JSON parse failed: IllegalStateException",
+				tree(llm.lastMessageOfCall(2).content()).get("detail").asText());
+	}
+	/** schema 校验里抛出的非 schema 异常原样穿出来，不算校验失败、也不进纠正重试。 */
+	@Test void nonSchemaExceptionFromValidatorPropagates() {
+		ScriptedLlm llm = new ScriptedLlm().respond("{}");
+		assertThrows(IllegalStateException.class, () -> LlmInvoker.invokeAndParseJson(llm, msgs(), Map.of(), "Planner",
+				parsed -> { throw new IllegalStateException("validator bug"); }, null, sleeper));
+		assertEquals(1, llm.calls);
+	}
+	/** 调用器抛出的非瞬态异常（这里是永久错误）穿过解析层原样抛出，不消耗纠正预算。 */
+	@Test void nonTransientFromInvokerPropagatesOutOfParseLayer() {
+		ScriptedLlm llm = new ScriptedLlm().alwaysFail(new PermanentLlmException("bad key"));
+		assertThrows(PermanentLlmException.class,
+				() -> LlmInvoker.invokeAndParseJson(llm, msgs(), Map.of(), "Planner", null, null, sleeper));
+		assertEquals(1, llm.calls);
+	}
+
 	/**
 	 * 脚本化的假模型：{@code respond} / {@code fail} 入队的一次性步骤按调用顺序消费，{@code alwaysFail} 设定后每次都抛。
 	 *
@@ -166,6 +206,9 @@ class LlmInvokerTest {
 
 		/** 每次调用收到的消息列表的不可变副本。 */
 		private final List<List<LlmClient.Message>> messageLists = new ArrayList<>();
+
+		/** 每次调用收到的 {@code params} 的不可变副本（用来钉住"原样转发"）。 */
+		private final List<Map<String, Object>> paramLists = new ArrayList<>();
 
 		/** {@code alwaysFail} 设定的异常；为 {@code null} 时不生效。 */
 		private RuntimeException always;
@@ -202,6 +245,7 @@ class LlmInvokerTest {
 		@Override
 		public LlmResponse chat(List<Message> messages, Map<String, Object> params) {
 			messageLists.add(List.copyOf(messages));
+			paramLists.add(params == null ? null : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(params)));
 			calls++;
 			if (always != null) {
 				throw always;
