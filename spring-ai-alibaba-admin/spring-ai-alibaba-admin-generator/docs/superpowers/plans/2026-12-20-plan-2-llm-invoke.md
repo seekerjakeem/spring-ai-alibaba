@@ -320,6 +320,8 @@ git commit -m "feat(admin): port Dify's workflow-generator response parsing"
 
 ### Task 4-1: 调用器、重试预算与参数钳制
 
+> 覆盖说明（2026-12-22）：任务 4-1 的测试块之外，控制者另加了 4 条用例（`ed8ecb1cb`），钉住测试块没覆盖的行为：`params` 原样转发（含 `null`）、注入解析器抛出未特别处理的异常时算解析失败且文案只带类名、`validate` 抛出非 schema 异常时原样穿出、提供方错误穿过解析层不被计入解析失败。审查者列出的另外几处仍是空白（六条日志模板的文案、`requestedMaxTokens` 分支、`sleeper == null` 的默认、`MODEL_ERROR` 这个第三分支），Dify 自己也没移植对应的日志测试，属已知范围选择。
+
 > 2026-12-22 拆分：原「任务 4」一分为二。本任务只做调用器、重试预算与参数钳制；`PyRepr` 与 `PlannerContract` 挪到下面的「任务 4-2」，原因是旧骨架的 `PlannerContract` 文案与 Dify 并不一致（用 Java 的 `Map.toString()` 代替 Python 的 `repr`，还把 `malformed edge entry` 一支并进了别的分支），照搬会违背本计划的全局约束「错误文案里实际输出给用户的部分保持一致」，而修它需要一个 Python `repr` 的实现。
 
 **Files:**
