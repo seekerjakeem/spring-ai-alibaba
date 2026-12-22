@@ -8,9 +8,9 @@
 
 | # | 计划 | 内容 | 状态 |
 |---|---|---|---|
-| V | `docs/superpowers/plans/2026-12-21-plan-v-real-engine-verification.md` | 真实引擎验证：迁入 fork + 三层自动验证（进程内发布校验、本地 admin 真实执行、端到端） | **已完成**（2026-12-21）。前两层已打通并自动化：`EngineValidator` 进程内调用 admin 的发布校验（28 份导出配置校准：22 通过 / 4 被引擎拒绝 / 2 被预检拦下）；`AdminClient` + `RealExecutionSmokeTest` 在本地 admin 真实运行手写的最小工作流。第三层（自然语言 → 生成 → 导入运行）要等计划 4b 完成后并入计划 5 |
-| 1 | `2026-12-19-plan-1-json-repair-port.md` | json-repair 0.60.1 移植（2023 条黄金语料；6 个任务） | 执行中：任务 1、2 完成（各自通过独立审查与修复轮复审），任务 3 待派发（2026-12-21） |
-| 2 | `2026-12-20-plan-2-llm-invoke.md` | 结果类型、LLM 客户端、响应解析、调用重试与参数钳制（4 个任务） | 已写，待执行 |
+| V | `docs/superpowers/plans/2026-12-21-plan-v-real-engine-verification.md` | 真实引擎验证：迁入 fork + 三层自动验证（进程内发布校验、本地 admin 真实执行、端到端） | **已完成**（2026-12-21）。前两层已打通并自动化：`EngineValidator` 进程内调用 admin 的发布校验（28 份导出配置校准：22 通过 / 4 被引擎拒绝 / 2 被预检拦下）；`AdminClient` + `RealExecutionSmokeTest` 在本地 admin 真实运行手写的最小工作流。**第三层（自然语言 → 生成 → 导入运行）尚未做，并入计划 5**——这是整条链子唯一没有端到端跑过的地方，不能忘 |
+| 1 | `2026-12-19-plan-1-json-repair-port.md` | json-repair 0.60.1 移植（2023 条黄金语料；6 个任务 + 3b 差分模糊工具 + 4a/4b/6b 追补） | **代码已完成**（2026-12-22）：任务 1–6、3b、4a、4b、6b 全部交付并复审通过。上游测试搬运 97/97（`UpstreamCasesTest`）、黄金语料 2023/2023、模块全量 **2206/0/0**。6b 复审的 1 处 Low 已修（`0bbb4f1b7`）。参照副本已核为官方原版（wheel RECORD 28/28 + GitHub v0.60.1 标签 + PyPI sdist 三方一致）。**余 1 项收尾**：独立复算"六个文件里每条上游函数都被搬运或被记录为排除"（任务中期计数从 85 改到 97，值得换个角度重算一次） |
+| 2 | `2026-12-20-plan-2-llm-invoke.md` | 结果类型、LLM 客户端、响应解析、调用重试与参数钳制（4 个任务） | **执行中**：任务 1 已交付（`5434ab6fb`，7 文件 466 行，模块 2206/0/0），独立审查在跑；任务 2 的规则已按用户裁决改为贴 GLM 插件（`0b790902a`），简报待发；任务 3、4 待办 |
 | 3 | `2026-12-20-plan-3-admin-rules.md` | admin 引擎规则：词表、id 方案、`${}` 引用语法、输出声明、分支 handle、发布校验镜像、修复集、速查片段（10 个任务） | 已写，待执行 |
 | 4a | `2026-12-21-plan-4a-graph-algorithms.md` | Dify 通用图算法逐函数移植 + `WorkflowEngine` / `AdminEngine`；用 Dify 语义的测试引擎原样移植上游直调测试，admin 侧用 13 份数据库样例做往返黄金测试（8 个任务） | 已写，待执行 |
 | 4b | `2026-12-21-plan-4b-pipeline.md` | 工具目录、提示词模板、admin 提示词、Planner/Builder 阶段、装配、工具水合、主流程；上游端到端测试原样移植（7 个任务） | 已写，待执行 |
@@ -45,6 +45,7 @@
 - JGraphT 的 DAG **允许**同一对节点间多条边，所以没有 `DUPLICATE_EDGE` 校验。
 - 节点 id 合法形式 `{Type}_[A-Za-z0-9]{4}`（接受大小写混合），生成器产出的后缀一律小写：`CRC32(旧id)` 的 36 进制补齐 7 位取前 4 位，冲突时对 `旧id#序号` 重哈希。
 - Jackson 的严格解析比 Python `json.loads` 多接受 `+Infinity`，`JsonRepair.parseStrict` 必须拒绝它。
+- **LLM 错误分类贴 Dify 的供应商插件规则（2026-12-22 用户裁决"改，就按 Dify 的规则"）**：Dify 核心只重试三个异常类（`InvokeConnectionError`/`InvokeServerUnavailableError`/`InvokeRateLimitError`，`runner.py:266-269`），状态码到异常类的映射由插件决定；本模块采用 **GLM 插件**的映射（`models/zhipuai/models/_common.py:49-81`）：连接失败/超时、429、≥500 为瞬态，其余（含 408/409/425）为永久；200 但响应体为空或非 JSON 对象按基类 `InvokeError` 处理，不重试。证据留档 `docs/reference/dify-plugins/`。
 
 - **json-repair 用自己移植的，不采用现成 Java 库**（2026-12-21 实测后用户定调"以严谨、质量更高为准"）：拿原版 0.60.1 对 1978 条输入的实跑结果逐条对账，`du00cs/json-repairj`（较早 Python 版本的移植）一致 85.3%（截断的 JSON 只有 77%，12 条输入崩溃），`HAibiiin/json-repair`（ANTLR，独立实现）一致 26%、68% 的输入抛异常；`io.cequence:json-repair` 是 Scala 库且不是移植。自己的移植以全部黄金用例通过为验收（语料 2026-12-21 扩充为 2023 条，末尾 45 条是含非 BMP 字符的用例）。
 
