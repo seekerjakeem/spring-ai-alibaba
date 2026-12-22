@@ -2,6 +2,7 @@ package com.alibaba.cloud.ai.studio.generator.admin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashSet;
@@ -65,4 +66,40 @@ class AdminIdSchemeTest {
 		assertEquals("LLM_06jl", AdminIdScheme.sanitize("node2", "LLM", used)); // node2#1 重哈希
 	}
 
+
+	/** 合法但已被占用的 id 同样要重哈希——这条路径与"非法裸 id"走的是不同分支。 */
+	@Test
+	void takenValidIdIsRehashedToo() {
+		Set<String> used = new HashSet<>(Set.of("LLM_9V8G"));
+		assertEquals("LLM_12kw", AdminIdScheme.sanitize("LLM_9V8G", "LLM", used));   // 第一个候选是 suffixFor(oldId) 本身，撞了才退到 oldId#1
+		assertEquals(Set.of("LLM_9V8G", "LLM_12kw"), used, "原 id 与新 id 都要在 used 里");
+	}
+	/** 原样保留的分支也要把 id 写进 used（否则同一份图里会复用同一个 id）。 */
+	@Test
+	void passthroughAlsoRecordsTheIdAsUsed() {
+		Set<String> used = new HashSet<>();
+		assertEquals("Start_Rzdf", AdminIdScheme.sanitize("Start_Rzdf", "Start", used));
+		assertEquals(Set.of("Start_Rzdf"), used);
+	}
+	/** used 为 null 时按空集合处理，且不抛出、不修改任何调用方可见的状态。 */
+	@Test
+	void nullUsedIsTreatedAsEmpty() {
+		assertEquals("LLM_080o", AdminIdScheme.sanitize("node2", "LLM", null));
+	}
+	/** 直接调用 suffixFor（公开 API），并检查 n=2 的重哈希（只用 n=1 的用例盖不到）。 */
+	@Test
+	void suffixForIsPublicAndRehashGoesBeyondN1() {
+		assertEquals("080o", AdminIdScheme.suffixFor("node2"));
+		assertEquals("16oc", AdminIdScheme.suffixFor("node17#1"));
+		assertEquals("0110", AdminIdScheme.suffixFor("LLM_9V8G#1"));   // 被占用后退到的那一位
+		Set<String> used = new HashSet<>(Set.of("LLM_080o", "LLM_16oc"));
+		assertEquals("LLM_007s", AdminIdScheme.sanitize("node17", "LLM", used));      // 候选 080o 与 16oc 都被占 -> node17#2
+	}
+	/** null 入参必须抛，而不是返回一个悄悄错误的结果。 */
+	@Test
+	void nullArgumentsAreRejected() {
+		assertThrows(NullPointerException.class, () -> AdminIdScheme.suffixFor(null));
+		assertThrows(NullPointerException.class, () -> AdminIdScheme.sanitize(null, "LLM", new HashSet<>()));
+		assertThrows(NullPointerException.class, () -> AdminIdScheme.sanitize("node2", null, new HashSet<>()));
+	}
 }

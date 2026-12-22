@@ -216,7 +216,7 @@ Dify 的多检索扇入修复、`sys.query` 改写、start 的 file/select 规�
 ### 9.2 节点 id
 
 - 最终 id 必须匹配 `^{Type}_[A-Za-z0-9]{4}$`（手工绘制的样例是大小写混合，如 `LLM_9V8G`；生成器自己产出的后缀一律小写）。`End_`、`IteratorEnd_`、`ParallelEnd_` 前缀是 admin 运行时的强约束；字母开头的下划线形式保证 OGNL 路径安全。
-- 消毒规则（对应 Dify `_sanitize_node_ids`）：Planner 的 id（如 `node1`）已合法则保留；否则新 id 的后缀取 `CRC32(旧id)` 的 36 进制前 4 位，冲突时对 `旧id + "#" + 序号` 重新哈希；合成标记与容器同后缀（容器 `Iterator_k3q9` → `IteratorStart_k3q9` / `IteratorEnd_k3q9`）。id 在整张图（含容器子节点）内唯一。
+- 消毒规则（对应 Dify `_sanitize_node_ids`）：Planner 的 id（如 `node1`）已合法**且未被占用**则保留；否则新 id 的后缀 = `CRC32(旧id 的 UTF-8 字节)` 当作无符号 32 位整数、转 36 进制（小写 `0-9a-z`）**左补零到 7 位再取前 4 位**（补零不能省：`node2` 的 base36 只有 6 位，不补零会得 `80oc` 而非 `080o`）；候选被占用时对 `旧id + "#" + 序号`（序号从 1 起）重新哈希——注意**第一个候选就是 `suffixFor(旧id)` 本身**，"合法但已被占用"的 id 也走这条；无论走哪条分支，最终 id 都要写进 `used`；合成标记与容器同后缀（容器 `Iterator_k3q9` → `IteratorStart_k3q9` / `IteratorEnd_k3q9`）。id 在整张图（含容器子节点）内唯一。
 - 同步改写：边的 source/target、`parentId`、所有字符串里的 `${…}` 引用、`value_from=refer` 的裸表达式、边 handle 里的节点 id。
 
 ### 9.3 变量引用
