@@ -4,7 +4,7 @@
 
 > **本模块里没有旧骨架包**（2026-12-22 核对）：计划最初写于独立工程时期，当时有 `llm`、`model`、`pipeline` 三个骨架包。迁入 fork 时只搬了 `jsonrepair` 包，那三个骨架包没有搬（它们的组成部分本来就是本计划要重写或删除的）。所以本计划里凡是"修改/删除/移动旧骨架文件"的地方都已改为"新建"；旧骨架的源码仍留在旧工程 `/Users/chenyaobang/Documents/11_DynamicWorkflow/saa-workflow-generator/src/main/java/com/example/saagen/`（`llm/`、`model/`、`pipeline/`），只作为**参考**（例如 Planner 契约的字段校验规则、旧客户端里那条要删掉的 GLM `thinking` 分支）。
 >
-> **本模块当前的状态**（2026-12-22 更新）：除 `jsonrepair` 包外，任务 1 已交付 `generator` 与 `generator.invoke` 两个新包（提交 `5434ab6fb`），模块全量 **2206** 个用例、0 失败。全量回归的基线随之变为 2206。本计划每个任务收尾时的"全量回归"指的就是"这 2201 个仍然全过，加上本任务新增的用例全过"。
+> **本模块当前的状态**（2026-12-22 更新）：除 `jsonrepair` 包外，已交付 `generator`、`generator.invoke`（任务 1）、`llm`（任务 2）三个新包，模块全量 **2217** 个用例、0 失败 0 跳过。本计划每个任务收尾时的"全量回归"指的是"现有用例仍然全过，加上本任务新增的用例全过"；任务收尾时的期望总数就按这一版往下累加（任务 3 收尾 2224）。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
