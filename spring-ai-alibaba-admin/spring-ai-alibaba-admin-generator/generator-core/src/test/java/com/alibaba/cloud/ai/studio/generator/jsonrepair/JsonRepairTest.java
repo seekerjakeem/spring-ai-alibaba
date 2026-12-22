@@ -39,7 +39,7 @@ class JsonRepairTest {
 
 	// 修复解析器失败时，异常被包成 JsonRepairException，消息里只有异常类名、不含输入内容。
 	// 超深嵌套会让解析器栈溢出（原版对同样的输入抛 ValueError：超过支持的递归深度）。
-	// 递归深度限制两边不同（原版约 1000 层，移植取决于 Java 栈大小），所以这里断言的是"被包装"而不是深度本身。
+	// 递归深度限制两边不同（原版约 331 个裸 [ 就超限，移植取决于 Java 栈大小），所以这里断言的是"被包装"而不是深度本身。
 	@Test
 	void parserFailuresAreWrappedWithoutLeakingTheInput() {
 		String deep = "[".repeat(20000);

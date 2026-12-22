@@ -46,7 +46,8 @@
  * <li><b>代理项转义</b>：输入里把一对代理项写成两个转义（如 {@code "😀"}）时，原版得到两个独立的码点
  * （Python 的字符串允许孤立代理项），而 Java 的 {@code String} 无法表示两个相邻的孤立代理项，只能得到码点
  * U+1F600（😀）。这是两边字符串模型的差异，不是解析逻辑的差异。</li>
- * <li><b>递归深度限制不同</b>：原版递归到约 1000 层就抛 {@code RecursionError}（{@code repair_json} 把它换成
+ * <li><b>递归深度限制不同</b>：原版受 CPython 的递归上限约束（默认 1000 帧，约合 331 个裸 {@code [} 或 142 层
+ * {@code {a: [} 嵌套），超过就抛 {@code RecursionError}（{@code repair_json} 把它换成
  * {@code ValueError}："Input nesting exceeds the supported parser recursion depth."），移植的深度取决于
  * Java 的栈大小，深到一定程度会抛 {@link StackOverflowError}，被统一包成
  * {@link com.alibaba.cloud.ai.studio.generator.jsonrepair.JsonRepairException}。两边的"多深算深"不同，

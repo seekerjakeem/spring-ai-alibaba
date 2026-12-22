@@ -1,4 +1,4 @@
-The following license applies to the Java port in src/main/java/com/example/saagen/jsonrepair/ (ported from json-repair 0.60.1, https://github.com/mangiucugna/json_repair).
+The following license applies to the Java port in spring-ai-alibaba-admin-generator/generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/jsonrepair/ (ported from json-repair 0.60.1, https://github.com/mangiucugna/json_repair).
 
 MIT License
 
