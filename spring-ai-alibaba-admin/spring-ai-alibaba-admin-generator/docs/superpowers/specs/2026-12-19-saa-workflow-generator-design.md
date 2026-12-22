@@ -170,7 +170,7 @@ Dify 的多检索扇入修复、`sys.query` 改写、start 的 file/select 规�
 - `LlmClient.chat(messages, params)`：OpenAI 兼容 `POST {baseUrl}/chat/completions`，非流式，消息只有 system/user。超时连接 10s、请求 300s。只取 `choices[0].message.content` 作为正文（`reasoning_content` 不参与解析）。
 - 选定模型默认同时驱动生成（Dify ⌘K 路径）；可用 `--generator-model` 指定另一个模型来驱动 Planner/Builder（Dify Builder 路径的 cognition model 做法），写进节点的仍是选定模型。
 - 已实测 `GLM-5.3-Flash` 是推理模型：`max_tokens` 过小时额度被思考占尽、正文为空。因此 Builder 调用不主动设小的 `max_tokens`；正文为空按 `INVALID_JSON` 进入既有的纠正重试。
-- 错误分类：连接失败/超时、HTTP 408、409、425、429、5xx 为瞬态（`TransientLlmException`）；其余（400、401、403、404、422 等）为永久（`PermanentLlmException`）。瞬态最多 3 次尝试，退避 0.5s、1.5s；永久不重试。
+- 错误分类（2026-12-22 修正，改为严格贴 Dify）：Dify 核心只认三个异常类，`InvokeConnectionError`、`InvokeServerUnavailableError`、`InvokeRateLimitError` 重试，其余不重试（`api/services/workflow_generation/runner.py:266-269`）；状态码到异常类的映射由供应商插件决定，这里采用 GLM（智谱）插件的规则（`dify-official-plugins` 的 `models/zhipuai/models/_common.py:49-81`，留档在 `docs/reference/dify-plugins/`）：连接失败/超时、HTTP 429、HTTP ≥ 500 为瞬态（`TransientLlmException`）；其余状态码（400、401、403、404、408、409、422、425 等）为永久（`PermanentLlmException`）。瞬态最多 3 次尝试，退避 0.5s、1.5s；永久不重试。响应解析结果为非对象的 JSON（或 200 但响应体不是 JSON 对象）按 Dify 的基类 `InvokeError` 处理，即不重试。
 - 响应解析 `parseWorkflowGeneratorResponse(text)` = Dify `parse_workflow_generator_response`：先按 graphon `split_reasoning(text, "separated")` 的规则剥离开头成对的 `<think>…</think>` 信封，再交给 `JsonRepair.loads`。未闭合的 `<think>` 视为没有回答。剥离后仍有正文则整段原样保留。
 - `JsonRepair.loads`：先按标准 JSON 解析（接受 `NaN`/`Infinity`，重复键后者覆盖），失败才走移植的修复解析器。解析器异常信息里不夹带响应原文。
 - 密钥解析顺序（CLI）：环境变量 `SAAGEN_LLM_API_KEY` → `~/.claude/settings.json` 的 `env.ANTHROPIC_AUTH_TOKEN` → `--api-key-file`。任何日志、输出文件、异常信息里不得出现密钥。

@@ -4,7 +4,7 @@
 
 > **本模块里没有旧骨架包**（2026-12-22 核对）：计划最初写于独立工程时期，当时有 `llm`、`model`、`pipeline` 三个骨架包。迁入 fork 时只搬了 `jsonrepair` 包，那三个骨架包没有搬（它们的组成部分本来就是本计划要重写或删除的）。所以本计划里凡是"修改/删除/移动旧骨架文件"的地方都已改为"新建"；旧骨架的源码仍留在旧工程 `/Users/chenyaobang/Documents/11_DynamicWorkflow/saa-workflow-generator/src/main/java/com/example/saagen/`（`llm/`、`model/`、`pipeline/`），只作为**参考**（例如 Planner 契约的字段校验规则、旧客户端里那条要删掉的 GLM `thinking` 分支）。
 >
-> **本模块当前的状态**：只有 `com.alibaba.cloud.ai.studio.generator.jsonrepair` 包，模块全量 2201 个用例、0 失败。本计划每个任务收尾时的"全量回归"指的就是"这 2201 个仍然全过，加上本任务新增的用例全过"。
+> **本模块当前的状态**（2026-12-22 更新）：除 `jsonrepair` 包外，任务 1 已交付 `generator` 与 `generator.invoke` 两个新包（提交 `5434ab6fb`），模块全量 **2206** 个用例、0 失败。全量回归的基线随之变为 2206。本计划每个任务收尾时的"全量回归"指的就是"这 2201 个仍然全过，加上本任务新增的用例全过"。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -36,6 +36,7 @@
 3. 响应以不换行空格（U+00A0）开头、其后才是 `<think>`：Python 的 `lstrip()` 会先去掉它，Java 的 `String.strip()` 不会：钉在任务 3 的 `nonBreakingSpaceBeforeEnvelopeIsStrippedLikePython`。
 4. 退避等待期间线程被中断：必须恢复中断标志并且不再重试：钉在任务 4 的 `interruptDuringBackoffRestoresTheFlagAndStops`。
 5. 错误文案里的类型名必须是 Python 的类型名（`list` / `str` / `dict`…），否则与 Dify 的反馈文本不一致、后续移植的测试断言对不上：钉在任务 4 的 `nonObjectDetailUsesPythonTypeNames`。
+6. 错误分类必须贴 Dify 的异常语义（限流与服务不可用重试，其余不重试），不能凭"这个码看着像临时的"自行加码：钉在任务 2 的 `statusCodesFollowTheZhipuaiPluginMapping`。
 
 ---
 
@@ -160,12 +161,15 @@ git commit -m "feat(admin): add result envelope, plan event, error codes and sta
     LlmClient.LlmResponse r = chat();
     assertEquals("", r.text()); assertEquals(0, r.promptTokens()); assertEquals(0, r.completionTokens()); assertEquals("length", r.finishReason());
 }
-@Test void statusCodesAreClassifiedLikeDifyClassifiesInvokeErrors() {
-    for (int status : new int[]{408, 409, 425, 429, 500, 503}) {
+@Test void statusCodesFollowTheZhipuaiPluginMapping() {
+    // 瞬态 = 限流 + 服务不可用（GLM 插件 _transform_invoke_error 的 429 / >=500 两支）。
+    for (int status : new int[]{429, 500, 501, 503}) {
         reply(status, "{\"error\":\"x\"}");
         assertThrows(TransientLlmException.class, this::chat, "HTTP " + status);
     }
-    for (int status : new int[]{400, 401, 403, 404, 422}) {
+    // 永久 = 其余状态码，包括 408/409/425 —— 通用 OpenAI 兼容插件会把所有非 200 抛成基类 InvokeError，
+    // 那等于全都不重试；GLM 插件只认 429 与 >=500，所以这里贴 GLM（见 docs/reference/dify-plugins/README.md）。
+    for (int status : new int[]{400, 401, 403, 404, 408, 409, 422, 425, 502}) {
         reply(status, "{\"error\":\"x\"}");
         assertThrows(PermanentLlmException.class, this::chat, "HTTP " + status);
     }
@@ -176,8 +180,10 @@ git commit -m "feat(admin): add result envelope, plan event, error codes and sta
             () -> new OpenAiCompatClient(baseUrl(), "secret-key", "m", Duration.ofMillis(500), Duration.ofMillis(150)).chat(oneUserMessage(), Map.of()));
     assertThrows(TransientLlmException.class,
             () -> new OpenAiCompatClient("http://127.0.0.1:1/v1", "secret-key", "m", Duration.ofMillis(500), Duration.ofMillis(500)).chat(oneUserMessage(), Map.of()));
-    reply(200, "");
-    assertThrows(TransientLlmException.class, this::chat);
+    reply(200, "");                                   // 200 但响应体为空：Dify 抛基类 InvokeError，不重试
+    assertThrows(PermanentLlmException.class, this::chat);
+    reply(200, "[]");                                 // 200 但不是 JSON 对象，同样不重试
+    assertThrows(PermanentLlmException.class, this::chat);
 }
 @Test void apiKeyNeverAppearsInExceptions() {
     reply(401, "{\"error\":\"rejected token secret-key\"}");
@@ -207,8 +213,8 @@ Expected: 编译失败（`Message.system`、`finishReason`、超时构造器不�
 - [ ] **Step 3: 实现**
 
 - 请求体 = `LinkedHashMap{model, messages[{role, content}], stream: false}` 之后 `putAll(params)`；`baseUrl` 末尾的 `/` 去掉；端点 `{baseUrl}/chat/completions`。
-- 状态码分类：408、409、425、429、≥ 500 → `TransientLlmException`；其它 ≥ 400 → `PermanentLlmException`。异常信息 = `"HTTP " + status + ": " + 响应体前 500 个字符`，写入前把其中出现的密钥替换成 `***`。
-- `IOException`（含连接/读取超时、连接被拒）、响应体为空或不是 JSON 对象 → `TransientLlmException`；`InterruptedException` → 恢复中断标志并抛 `PermanentLlmException("Interrupted")`。
+- 状态码分类（2026-12-22 改为严格贴 Dify，出处见设计文档 §8 与 `docs/reference/dify-plugins/README.md`）：**HTTP 429、HTTP ≥ 500 → `TransientLlmException`**；**其它 ≥ 400 → `PermanentLlmException`**（含 400、401、403、404、408、409、422、425）。异常信息 = `"HTTP " + status + ": " + 响应体前 500 个字符`，写入前把其中出现的密钥替换成 `***`。
+- `IOException`（含连接/读取超时、连接被拒）→ `TransientLlmException`；**响应体为空、不是 JSON、或不是 JSON 对象 → `PermanentLlmException`**（Dify 的基类 `InvokeError`，不重试）；`InterruptedException` → 恢复中断标志并抛 `PermanentLlmException("Interrupted")`。
 - 只取 `choices[0].message.content`（缺失或 `null` 为 `""`）；`usage` 缺失时两个 token 数为 0；`finish_reason` 缺失为 `null`。
 - 删除旧实现里"模型名含 glm 就写入 `thinking: disabled`"的分支。
 
