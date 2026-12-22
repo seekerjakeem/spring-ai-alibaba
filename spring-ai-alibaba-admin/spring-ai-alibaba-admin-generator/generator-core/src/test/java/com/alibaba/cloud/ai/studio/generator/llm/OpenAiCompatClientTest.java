@@ -144,6 +144,20 @@ class OpenAiCompatClientTest {
 		assertEquals(1024, body.get("max_tokens").intValue()); assertEquals(0.9, body.get("top_p").doubleValue(), 0.0);
 		assertNull(body.get("thinking"));                     // 不得像旧骨架那样对 GLM 硬编码关闭思考
 	}
+	@Test void malformedBaseUrlNeverEchoesTheUrl() {
+		// JDK 的 IllegalArgumentException 消息里带着整个 URI（实测：
+		// "Illegal character in path at index 20: http://127.0.0.1:1/a b secret-key/chat/completions"），
+		// 所以这条必须钉住：baseUrl 里可能被调用方塞了令牌，而调用方给的 URL 不该出现在异常里。
+		PermanentLlmException e = assertThrows(PermanentLlmException.class,
+				() -> new OpenAiCompatClient("http://127.0.0.1:1/a b secret-key", "k", "m").chat(oneUserMessage(), Map.of()));
+		assertFalse(String.valueOf(e.getMessage()).contains("secret-key"));
+		assertFalse(String.valueOf(e.getMessage()).contains("127.0.0.1"));
+		assertFalse(String.valueOf(e.getCause() == null ? "" : e.getCause().getMessage()).contains("secret-key"));
+	}
+	@Test void nullMessagesAreRejectedAsPermanent() {
+		PermanentLlmException e = assertThrows(PermanentLlmException.class, () -> client("/v1").chat(null, Map.of()));
+		assertEquals("messages must not be null", e.getMessage());
+	}
 	@Test void trailingSlashInBaseUrlIsTolerated() {
 		reply(200, okBody("x"));
 		client("/v1/").chat(oneUserMessage(), Map.of());

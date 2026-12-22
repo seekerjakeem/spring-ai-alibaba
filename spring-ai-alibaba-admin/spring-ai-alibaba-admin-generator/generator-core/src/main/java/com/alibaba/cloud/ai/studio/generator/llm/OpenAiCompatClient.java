@@ -111,6 +111,9 @@ public class OpenAiCompatClient implements LlmClient {
 
 	@Override
 	public LlmResponse chat(List<Message> messages, Map<String, Object> params) {
+		if (messages == null) {
+			throw new PermanentLlmException("messages must not be null");
+		}
 		Map<String, Object> body = new LinkedHashMap<>();
 		body.put("model", model);
 		body.put("messages", messages.stream().map(Message::toMap).toList());
@@ -119,13 +122,21 @@ public class OpenAiCompatClient implements LlmClient {
 			body.putAll(params);
 		}
 
-		HttpRequest request = HttpRequest.newBuilder()
-			.uri(URI.create(baseUrl + "/chat/completions"))
-			.header("Content-Type", "application/json")
-			.header("Authorization", "Bearer " + apiKey)
-			.timeout(requestTimeout)
-			.POST(HttpRequest.BodyPublishers.ofString(serialize(body), StandardCharsets.UTF_8))
-			.build();
+		HttpRequest request;
+		try {
+			// URI 在这里构造：baseUrl 不合法时 JDK 抛出的 IllegalArgumentException 消息里会带上整个 URI
+			// （调用方可能把令牌写进 baseUrl），所以必须在这里拦下、换成不含 URI 的永久错误。
+			request = HttpRequest.newBuilder()
+				.uri(URI.create(baseUrl + "/chat/completions"))
+				.header("Content-Type", "application/json")
+				.header("Authorization", "Bearer " + apiKey)
+				.timeout(requestTimeout)
+				.POST(HttpRequest.BodyPublishers.ofString(serialize(body), StandardCharsets.UTF_8))
+				.build();
+		}
+		catch (IllegalArgumentException e) {
+			throw new PermanentLlmException("Invalid base URL for the chat completions endpoint");
+		}
 
 		HttpResponse<String> response;
 		try {
