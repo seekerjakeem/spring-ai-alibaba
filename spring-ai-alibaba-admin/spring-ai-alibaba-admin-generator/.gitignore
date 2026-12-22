@@ -1,0 +1,4 @@
+# 忽略 Python 字节码：docs/reference 下是原版库的源码副本，
+# 进行对比验证时会 import 它们，Python 会在旁边写出 __pycache__，那些文件不该进版本库。
+__pycache__/
+*.pyc
