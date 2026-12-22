@@ -3,6 +3,7 @@
 > **构建约定（2026-12-21 迁入 fork 后）**：本模块是 spring-ai-alibaba-admin 的子模块。文中所有 `mvn` 命令都在 fork 的 `spring-ai-alibaba-admin/` 目录下执行，并带 `-pl :spring-ai-alibaba-admin-generator-core`；源码路径 `generator-core/src/…` 相对该目录下的 `spring-ai-alibaba-admin-generator/`。本文件与设计稿位于 `spring-ai-alibaba-admin-generator/docs/superpowers/`。
 
 > 控制者台账的磁盘副本。上下文被压缩后先读这里，再读各计划自己的 `.superpowers/sdd/<plan>/progress.md`。
+> 进度看板（可随时在浏览器打开的 HTML）：`.superpowers/sdd/progress.html`，工作区根目录另存一份 `graph/saagen-进度看板.html`。它是**快照**，不连线上数据，改完代码要重新生成。
 > 设计依据：`docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md`。
 > 执行方式：superpowers 的 subagent-driven-development，每个任务一个实现者 + 一个独立审查者。
 
