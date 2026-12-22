@@ -2,6 +2,10 @@
 
 > **构建约定（2026-12-21 迁入 fork 后）**：本模块是 spring-ai-alibaba-admin 的子模块。文中所有 `mvn` 命令都在 fork 的 `spring-ai-alibaba-admin/` 目录下执行，并带 `-pl :spring-ai-alibaba-admin-generator-core`；源码路径 `generator-core/src/…` 相对该目录下的 `spring-ai-alibaba-admin-generator/`。本文件与设计稿位于 `spring-ai-alibaba-admin-generator/docs/superpowers/`。
 
+> **本模块里没有旧骨架包**（2026-12-22 核对）：计划最初写于独立工程时期，当时有 `llm`、`model`、`pipeline` 三个骨架包。迁入 fork 时只搬了 `jsonrepair` 包，那三个骨架包没有搬（它们的组成部分本来就是本计划要重写或删除的）。所以本计划里凡是"修改/删除/移动旧骨架文件"的地方都已改为"新建"；旧骨架的源码仍留在旧工程 `/Users/chenyaobang/Documents/11_DynamicWorkflow/saa-workflow-generator/src/main/java/com/example/saagen/`（`llm/`、`model/`、`pipeline/`），只作为**参考**（例如 Planner 契约的字段校验规则、旧客户端里那条要删掉的 GLM `thinking` 分支）。
+>
+> **本模块当前的状态**：只有 `com.alibaba.cloud.ai.studio.generator.jsonrepair` 包，模块全量 2201 个用例、0 失败。本计划每个任务收尾时的"全量回归"指的就是"这 2201 个仍然全过，加上本任务新增的用例全过"。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 提供结果信封与错误码、`LlmClient` / `OpenAiCompatClient`、`ResponseParser`（剥离 think 信封后交给 `JsonRepair`）、`LlmInvoker`（Dify 的瞬态重试与一次性纠正重试）与参数钳制，供后续的流水线移植使用。
@@ -38,10 +42,8 @@
 ### Task 1: 结果类型、错误码与阶段异常
 
 **Files:**
-- Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/{ErrorCode,GenerateError,GenerateResult,PlanEvent}.java`
+- Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/{ErrorCode,GenerateError,GenerateResult,PlanEvent}.java`（`generator` 包在本模块里是新包）
 - Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/invoke/{StageJsonException,StageSchemaException}.java`
-- Delete: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/model/GeneratorTypes.java`（删除包 `model`）
-- Modify（纯机械改 import）: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/pipeline/LlmInvoker.java`、`generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/pipeline/PlannerContract.java`、`generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/PlannerContractTest.java`
 - Test: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/generator/GenerateResultTest.java`
 
 **Interfaces:**
@@ -105,7 +107,7 @@ Expected: 编译失败（类不存在）。
 - [ ] **Step 3: 实现**
 
 - 按 Interfaces 实现六个类型；`withErrors` 返回新的 `GenerateResult`（`error` = 各 `detail` 用 `"; "` 拼接，对应 Dify `_errors_to_str`）；`emptyConfig()` 的 `global_config` 结构来自设计文档 §9.5。
-- 删除 `model/GeneratorTypes.java`，把三个旧文件里的 `import com.alibaba.cloud.ai.studio.generator.model.GeneratorTypes.ErrorCode;` 改为 `import com.alibaba.cloud.ai.studio.generator.generator.ErrorCode;`，`…GeneratorTypes.StageJsonException;` / `…StageSchemaException;` 改为 `import com.alibaba.cloud.ai.studio.generator.generator.invoke.StageJsonException;` / `…StageSchemaException;`。**除这两类 import 外不改动旧文件。**
+- `ErrorCode` 的前 17 个值与旧工程的 `model/GeneratorTypes.java` 相同（可对照该文件核对顺序与文案），后 6 个是 admin 侧新增的；**不要**把旧文件搬过来，只按 Interfaces 里的顺序与名称新建。
 
 - [ ] **Step 4: 运行测试与全量回归确认通过**
 
@@ -124,9 +126,10 @@ git commit -m "feat(admin): add result envelope, plan event, error codes and sta
 ### Task 2: LLM 客户端
 
 **Files:**
-- Modify: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/llm/LlmClient.java`、`OpenAiCompatClient.java`、`TransientLlmException.java`、`PermanentLlmException.java`
-- Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/llm/LlmException.java`
+- Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/llm/{LlmClient,OpenAiCompatClient,LlmException,TransientLlmException,PermanentLlmException}.java`（`llm` 包在本模块里是新包，五个文件全部新建）
 - Test: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/llm/OpenAiCompatClientTest.java`
+
+**参考**：旧工程有同名骨架（`llm/LlmClient.java` 26 行、`OpenAiCompatClient.java` 101 行、两个异常类各 16 行），可按需对照其 HTTP 调用写法；但**不要照抄**：旧实现里有一条"模型名含 glm 就写入 `thinking: disabled`"的分支，本任务要删掉（见 Step 3 最后一条）。
 
 **Interfaces:**
 - Produces:
@@ -134,7 +137,7 @@ git commit -m "feat(admin): add result envelope, plan event, error codes and sta
   - `public class LlmException extends RuntimeException`；`TransientLlmException`、`PermanentLlmException` 改为继承它（保留现有两个构造器）。
   - `OpenAiCompatClient`：构造器 `OpenAiCompatClient(String baseUrl, String apiKey, String model)`（连接超时 10s、请求超时 300s）与 `OpenAiCompatClient(String baseUrl, String apiKey, String model, Duration connectTimeout, Duration requestTimeout)`。
 - Consumes: 无。
-- 约束：`pipeline` 包与 `generator.planner` 之外的东西本任务不碰；现有调用 `new LlmClient.LlmResponse(text, a, b)` 的地方必须继续编译。
+- 约束：本任务只新建 `llm` 包，不碰别的包。四个构造器/记录的要求见 Interfaces（`LlmResponse` 的三参构造器是给 `finishReason` 缺省用的）。
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -311,11 +314,11 @@ git commit -m "feat(admin): port Dify's workflow-generator response parsing"
 
 **Files:**
 - Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/invoke/{LlmInvoker,Sleeper,ParamClamp}.java`
-- Move: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/pipeline/PlannerContract.java` → `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/planner/PlannerContract.java`（只改包名与异常的 import）
-- Delete: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/pipeline/LlmInvoker.java`、`pipeline/LlmJsonParser.java`；删除包 `pipeline`
-- Delete: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/LlmJsonParserTest.java`
-- Move: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/PlannerContractTest.java` → `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/generator/planner/PlannerContractTest.java`（只保留 6 个 Planner 契约用例：`acceptsWellFormedPlan`、`rejectsMissingNodesArray`、`rejectsDuplicateNodeId`、`rejectsEdgeToUnknownNode`、`rejectsContainerStartMarkerOwnedByGenerator`、`rejectsEmptyEdgesWhenNodesPresent`；其余 5 个调用器用例由 `LlmInvokerTest` 取代）
+- Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/planner/PlannerContract.java`
+- Create: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/generator/planner/PlannerContractTest.java`（只保留 6 个 Planner 契约用例：`acceptsWellFormedPlan`、`rejectsMissingNodesArray`、`rejectsDuplicateNodeId`、`rejectsEdgeToUnknownNode`、`rejectsContainerStartMarkerOwnedByGenerator`、`rejectsEmptyEdgesWhenNodesPresent`；旧测试里另外 5 个调用器用例由 `LlmInvokerTest` 覆盖）
 - Test: `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/generator/invoke/{LlmInvokerTest,ParamClampTest}.java`
+
+**参考**：旧工程有 `pipeline/PlannerContract.java`（66 行）与 `PlannerContractTest.java`（170 行，11 个用例）。把契约类的校验规则逐条搬过来、只改包名与异常 import；测试只取上面点名的 6 个用例，其余 5 个（调用器重试相关的）不要搬——本任务的 `LlmInvokerTest` 用脚本化假模型重写了它们。
 
 **Interfaces:**
 - Consumes: 任务 2 的 `LlmClient`、任务 3 的 `ResponseParser`、任务 1 的 `ErrorCode` 与阶段异常；计划 1 的 `JsonRepairException`。
@@ -462,7 +465,7 @@ Expected: 编译失败（类不存在）。
 - `invokeAndParseJson` ← `runner.py:1157-1249`：两次尝试；有上一次的错误时在原消息后追加一条 `user` 消息，内容为 Jackson 序列化的 `LinkedHashMap{instruction: JSON_RETRY_HINT, stage, code: stageErrorToEnvelopeCode(lastError).name(), detail: lastError.getMessage()}`；解析用 `parser.apply(text)`，任何异常 → `StageJsonException(stage, "JSON parse failed: " + e.getClass().getSimpleName())`；结果不是 `Map` → `StageJsonException(stage, "Non-object JSON: " + pythonTypeName(parsed))`；`validate` 抛 `StageSchemaException` 则记为上一次错误；两次都失败抛出最后一次的错误。每次调用记录一条 INFO 日志（阶段、第几次尝试、响应字符数），**不记录响应内容**。
 - `stageErrorToEnvelopeCode` ← `runner.py:571-577`。
 - `ParamClamp.clampForPlanner` ← `runner.py:3663-3698`：复制入参；`temperature` 缺省补 0.2；是数值（`Boolean` 不算）且 > 0.5 则改为 0.2；`max_tokens` 缺省时取 `modelMaxTokens`（非 `null` 且 `1 <= modelMaxTokens < 16384` 时取其整数值）否则 16384；显式给定的 `max_tokens` 原样保留。`clampForToolRouter` ← `:3701-3706`：`temperature` 0.1、`max_tokens` 256。
-- 迁移 `PlannerContract` 与其 6 个契约测试；删除 `pipeline` 包与 `LlmJsonParserTest`。
+- 从旧工程搬 `PlannerContract`（只改包名与异常 import）与其 6 个契约测试；旧工程的 `pipeline` 包与 `LlmJsonParserTest` 留在旧工程里，本模块里没有它们要删。
 
 - [ ] **Step 4: 运行测试与全量回归确认通过**
 
