@@ -2,6 +2,8 @@ package com.alibaba.cloud.ai.studio.generator.generator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import org.junit.jupiter.api.Test;
+
 import java.util.stream.Stream;
 
 import org.junit.jupiter.params.ParameterizedTest;
@@ -179,4 +181,14 @@ class PyReprTest {
 		assertEquals(expected, PyRepr.reprFloat(Double.longBitsToDouble(bitPattern)));
 	}
 
+	/** Python 的浮点特殊值：{@code nan} / {@code inf} / {@code -inf} 小写，{@code -0.0} 带符号。 */
+	@Test
+	void reprOfSpecialFloatsMatchesPython() {
+		assertEquals("nan", PyRepr.repr(Double.NaN));
+		assertEquals("inf", PyRepr.repr(Double.POSITIVE_INFINITY));
+		assertEquals("-inf", PyRepr.repr(Double.NEGATIVE_INFINITY));
+		assertEquals("-0.0", PyRepr.repr(-0.0d));
+		assertEquals("5e-324", PyRepr.repr(Double.MIN_VALUE));
+		assertEquals("1.7976931348623157e+308", PyRepr.repr(Double.MAX_VALUE));
+	}
 }

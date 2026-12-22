@@ -1,6 +1,7 @@
 package com.alibaba.cloud.ai.studio.generator.generator.planner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -121,4 +122,24 @@ class PlannerContractTest {
 		assertEquals("Planner", error.stage);
 	}
 
+	/** 另外两个容器标记同样由生成器拥有（表里只钉了 IteratorStart 与 ParallelEnd）。 */
+	@Test
+	void allFourGeneratorOwnedMarkersAreRejected() {
+		for (String marker : new String[] {"IteratorStart", "IteratorEnd", "ParallelStart", "ParallelEnd"}) {
+			StageSchemaException e = assertThrows(StageSchemaException.class,
+					() -> PlannerContract.validatePlannerSchema(plan("{\"nodes\": [{\"id\": \"n1\", \"node_type\": \"" + marker + "\"}], \"edges\": []}")));
+			assertTrue(e.getMessage().endsWith("container start markers are owned by the generator"), e.getMessage());
+		}
+	}
+	/** 空 nodes 提前返回：连不合法的 edges 都不看（Dify 的顺序就是这样）。 */
+	@Test
+	void emptyNodesReturnsEarlyEvenWithMalformedEdges() {
+		Map<String, Object> emptyNodes = plan("{\"nodes\": [], \"edges\": [7]}");
+		assertSame(emptyNodes, PlannerContract.validatePlannerSchema(emptyNodes));
+	}
+	/** NaN 在 Python 里是真值，所以它就是合法的 node_type（只判真值、不查类型）。 */
+	@Test
+	void nanNodeTypeIsAcceptedLikePythonTruthiness() {
+		assertNotNull(PlannerContract.validatePlannerSchema(plan("{\"nodes\": [{\"id\": \"n1\", \"node_type\": NaN}], \"edges\": [{\"source\": \"n1\", \"target\": \"n1\"}]}")));
+	}
 }

@@ -48,8 +48,10 @@ import java.util.Map;
  * {@code unicodedata} 的类别表（除 {@code Cc} 控制、{@code Cf} 格式、{@code Cs} 代理、{@code Co} 私用、
  * {@code Cn} 未分配与 U+0020 空格之外的字符都可打印）。这张表随 {@code unicodedata} 版本变化
  * （本机 3.15.2 是 Unicode 17.0.0），所以这里不查 {@link Character}：{@link Character#getType(int)}
- * 用的是 JDK 自带的 Unicode 版本，实测与 Python 的判定有 15934 个码点不一致（U+0615、U+2160–U+2188、
- * U+2E5D 等一批 Python 早已定义的字符在 JDK 里仍算未分配），逐字节比文案时会因此不同。
+ * 用的是 JDK 自带的 Unicode 版本，按本文件声明的规则（除 {@code Cc}/{@code Cf}/{@code Cs}/{@code Co}/{@code Cn}
+ * 与 U+0020 之外都可打印——注意 U+0020 是单独挖出来的）实测有 <b>15933</b> 个码点与 Python 的判定不一致，
+ * 例如 U+061D、U+2E5D、U+0870–U+088F、U+20C0–U+20C1（Python 早已定义、JDK 17 仍算未分配）——
+ * 逐字节比文案时会因此不同。
  * 照 {@code PyCharTables} 的先例，把 CPython 的判定结果固化成区间表 {@link #NON_PRINTABLE_RANGES}
  * （生成方法同 {@code generator-core/tools/gen_py_char_tables.py}：用运行它的那个 Python 逐码点实问
  * {@code isprintable()}，再把结果为假的码点并成区间）。
@@ -75,9 +77,9 @@ import java.util.Map;
  *
  * <ol>
  * <li><b>最短不总是 16 位有效数字</b>。Python 的 {@code float_repr} 走 {@code dtoa} 做 16 位十进制比较，
- * 比不出来才落到 17 位。{@link Double#toString} 则<b>总是</b>给 17 位（实测 JDK 17：对
+ * 比不出来才落到 17 位。{@link Double#toString} 的输出位数不固定（实测 JDK 17.0.18：十万个随机有限双精度里有效数字从 11 位到 20 位都有，其中 18 位以上 532 个、17 位 45280 个、16 位 48239 个），所以它<b>不能</b>直接复用；对
  * {@code -4237236096060048539L} 的位模式打 {@code -2.2139495223067993E25}，Python 打
- * {@code -2.2139495223067994e+25}；十万个随机双精度里这种分歧有 244 个）。反过来说，用
+ * {@code -2.2139495223067994e+25}；另一种常见形态是 Java 给出的位数比 Python 多）。反过来说，用
  * {@code BigDecimal} 从 1 位有效数字起按最近偶数取到能往返为止，会得到 17 位，而 Python 有时只给 16 位
  * （{@code -4021714467241852928L}：Python 打 {@code -5.444517870735016e+39}，17 位取位给
  * {@code -5.4445178707350154e+39}）。所以位数按 Python 的做法定：候选取到能<b>落入该 double 的
@@ -124,7 +126,7 @@ public final class PyRepr {
 	 * 表由同 {@code tools/gen_py_char_tables.py} 的做法生成（用运行它的 Python 逐个码点问
 	 * {@code chr(cp).isprintable()}，把结果为假的码点并成区间）；生成时是 Python 3.15.2、
 	 * unicodedata 17.0.0。判定为什么不用 {@link Character}：{@code Character.getType}
-	 * 用的是 JDK 自带的 Unicode 版本，实测与本表有 15934 个码点不一致。
+	 * 用的是 JDK 自带的 Unicode 版本，按本文件声明的规则实测与本表有 15933 个码点不一致。
 	 */
 	private static final int[][] NON_PRINTABLE_RANGES = {
 		{0x0, 0x1F}, {0x7F, 0xA0}, {0xAD, 0xAD}, {0x378, 0x379}, {0x380, 0x383}, {0x38B, 0x38B}, {0x38D, 0x38D},
