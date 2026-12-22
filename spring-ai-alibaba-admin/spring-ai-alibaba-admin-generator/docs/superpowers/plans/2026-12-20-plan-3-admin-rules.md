@@ -51,6 +51,7 @@
 
 ### Task 1: 词表、模型选择与样例辅助
 
+- **计划内部矛盾（2026-12-23 实测）**：9 条角色断言里 `toolNode` 要求 `MCP` 在 `Plugin` 之前，而 `supportsTryCatch` 要求 `Plugin` 在 `MCP` 之前 —— 同一枚举的声明顺序无法同时满足（已用偏序图找到环 `Plugin < MCP < Plugin`）。本任务以设计文档 §9.1「工具节点 = MCP、Plugin」的角色成员为准，`toolNode` 的**投影次序**取 `[Plugin, MCP]`；另一处保持设计文档 §9.4 的 `[Script, API, Plugin, MCP]`。`toolNode()` 的**成员判定**仍是 `{MCP, Plugin}`，只有顺序敏感的投影不同。另外计划那段 Interfaces 的常量顺序本身也满足不了它自己的 3 条断言（`declaresOwnOutputs`、`toolNode`、`producesNoOutputs`），实现时按断言反推的分组顺序排列。
 **Files:**
 - Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/admin/AdminNodeTypes.java`
 - Create: `generator-core/src/main/java/com/alibaba/cloud/ai/studio/generator/generator/ModelSelection.java`
@@ -76,7 +77,9 @@ class AdminNodeTypesTest {
         assertEquals(List.of("End", "IteratorEnd", "ParallelEnd"), codes(AdminNodeTypes::terminal));
         assertEquals(List.of("LLM", "Classifier", "ParameterExtractor"), codes(AdminNodeTypes::usesSelectedModel));
         assertEquals(List.of("Script", "ParameterExtractor", "VariableHandle"), codes(AdminNodeTypes::declaresOwnOutputs));
-        assertEquals(List.of("MCP", "Plugin"), codes(AdminNodeTypes::toolNode));
+        // 实测：这条与下面的 supportsTryCatch 断言在同一声明顺序下不可兼得（MCP 与 Plugin 的相对次序要求相反），
+        // 见类 Javadoc 的说明；这里以设计文档 §9.1「工具节点 = MCP、Plugin」的角色为准，次序交给枚举顺序决定。
+        assertEquals(List.of("Plugin", "MCP"), codes(AdminNodeTypes::toolNode));
         assertEquals(List.of("Judge", "Classifier"), codes(AdminNodeTypes::branchNode));
         assertEquals(List.of("Script", "API", "Plugin", "MCP"), codes(AdminNodeTypes::supportsTryCatch));
         assertEquals(List.of("Judge", "VariableAssign", "Output", "End", "IteratorStart", "IteratorEnd", "ParallelStart", "ParallelEnd"),
