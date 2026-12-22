@@ -21,8 +21,13 @@ import java.util.function.IntPredicate;
  * isDigit / isAlpha / isAlNum 不用 Java 的 {@code Character.isDigit / isLetter}：它们与 Python 并不等价，
  * 而原版的行为由 Python 的判定决定（例如上标数字 U+00B2 在 Python 里是数字，原版据此决定一个数组元素是不是
  * 缺少引号的字符串）。这三个方法直接查 {@link PyCharTables} 里记录的 Python 判定结果。
+ *
+ * <p>
+ * 本类与 {@link #isSpace(String)} 是 public 的（本包其余成员仍是包内可见）：{@code generator.text.PyText}
+ * 的 strip / lstrip / rstrip 要复用同一套 Python 空白判定，改成两份实现迟早会漂移。{@link PyCharTables}
+ * 仍留在包内，PyText 只调 {@code isSpace}，不需要它。
  */
-final class PyStr {
+public final class PyStr {
 
 	private PyStr() {
 	}
@@ -33,7 +38,7 @@ final class PyStr {
 	 * {@link Character#isWhitespace(char)} 宽（含不换行空格 U+00A0、U+2007、U+202F）。
 	 * @see Python 内置 str.isspace()（json_parser.py:149、:245、:257 等处调用）
 	 */
-	static boolean isSpace(String s) {
+	public static boolean isSpace(String s) {
 		return matchesAll(s, PyStr::isSpaceCodePoint);
 	}
 
