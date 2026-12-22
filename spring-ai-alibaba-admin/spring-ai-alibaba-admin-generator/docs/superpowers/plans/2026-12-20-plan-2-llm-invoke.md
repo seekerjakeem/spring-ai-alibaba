@@ -112,7 +112,7 @@ Expected: 编译失败（类不存在）。
 - [ ] **Step 4: 运行测试与全量回归确认通过**
 
 Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`
-Expected: 全过（含 `pipeline` 包现有测试）。
+Expected: 全过（原有 2201 个用例仍然全过）。
 
 - [ ] **Step 5: 提交**
 
@@ -465,12 +465,12 @@ Expected: 编译失败（类不存在）。
 - `invokeAndParseJson` ← `runner.py:1157-1249`：两次尝试；有上一次的错误时在原消息后追加一条 `user` 消息，内容为 Jackson 序列化的 `LinkedHashMap{instruction: JSON_RETRY_HINT, stage, code: stageErrorToEnvelopeCode(lastError).name(), detail: lastError.getMessage()}`；解析用 `parser.apply(text)`，任何异常 → `StageJsonException(stage, "JSON parse failed: " + e.getClass().getSimpleName())`；结果不是 `Map` → `StageJsonException(stage, "Non-object JSON: " + pythonTypeName(parsed))`；`validate` 抛 `StageSchemaException` 则记为上一次错误；两次都失败抛出最后一次的错误。每次调用记录一条 INFO 日志（阶段、第几次尝试、响应字符数），**不记录响应内容**。
 - `stageErrorToEnvelopeCode` ← `runner.py:571-577`。
 - `ParamClamp.clampForPlanner` ← `runner.py:3663-3698`：复制入参；`temperature` 缺省补 0.2；是数值（`Boolean` 不算）且 > 0.5 则改为 0.2；`max_tokens` 缺省时取 `modelMaxTokens`（非 `null` 且 `1 <= modelMaxTokens < 16384` 时取其整数值）否则 16384；显式给定的 `max_tokens` 原样保留。`clampForToolRouter` ← `:3701-3706`：`temperature` 0.1、`max_tokens` 256。
-- 从旧工程搬 `PlannerContract`（只改包名与异常 import）与其 6 个契约测试；旧工程的 `pipeline` 包与 `LlmJsonParserTest` 留在旧工程里，本模块里没有它们要删。
+- 参照旧工程的 `PlannerContract` 新建本模块的 `PlannerContract`（校验规则逐条对照，包名与异常 import 用本模块的）与其 6 个契约测试；旧工程的 `pipeline` 包与 `LlmJsonParserTest` 留在旧工程里（本模块没有这两个东西可删，`LlmJsonParserTest` 的职责由 `LlmInvokerTest` + `ResponseParserTest` 覆盖）。
 
 - [ ] **Step 4: 运行测试与全量回归确认通过**
 
 Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`
-Expected: 全过；`pipeline` 包不再存在。
+Expected: 全过；`generator/invoke`、`generator/planner` 两个新包出现，模块全量通过。
 
 - [ ] **Step 5: 提交**
 
