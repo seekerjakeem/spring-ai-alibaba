@@ -163,13 +163,13 @@ git commit -m "feat(admin): add result envelope, plan event, error codes and sta
 }
 @Test void statusCodesFollowTheZhipuaiPluginMapping() {
     // 瞬态 = 限流 + 服务不可用（GLM 插件 _transform_invoke_error 的 429 / >=500 两支）。
-    for (int status : new int[]{429, 500, 501, 503}) {
+    for (int status : new int[]{429, 500, 501, 502, 503}) {
         reply(status, "{\"error\":\"x\"}");
         assertThrows(TransientLlmException.class, this::chat, "HTTP " + status);
     }
     // 永久 = 其余状态码，包括 408/409/425 —— 通用 OpenAI 兼容插件会把所有非 200 抛成基类 InvokeError，
     // 那等于全都不重试；GLM 插件只认 429 与 >=500，所以这里贴 GLM（见 docs/reference/dify-plugins/README.md）。
-    for (int status : new int[]{400, 401, 403, 404, 408, 409, 422, 425, 502}) {
+    for (int status : new int[]{400, 401, 403, 404, 408, 409, 422, 425}) {
         reply(status, "{\"error\":\"x\"}");
         assertThrows(PermanentLlmException.class, this::chat, "HTTP " + status);
     }
