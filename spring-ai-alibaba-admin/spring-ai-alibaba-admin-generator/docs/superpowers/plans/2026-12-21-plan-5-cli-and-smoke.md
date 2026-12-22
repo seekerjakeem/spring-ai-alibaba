@@ -8,7 +8,7 @@
 
 **Architecture:** `generator.builder.BuilderLoop` 只依赖 `WorkflowGenerator`，把结构化错误拼成纠正前缀重新生成。`cli` 包负责参数、密钥解析（不打印、不落盘）、资源文件读取与结果落盘。实况测试默认跳过（`SAAGEN_LIVE=1` 才运行）。
 
-**Tech Stack:** Java 17、Jackson 2.18.2、JUnit 5.11.4。
+**Tech Stack:** Java 17、Jackson 2.17.3、JUnit 5.10.5。
 
 **Spec:** `docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md` §7（外层循环）、§8、§11、§12、§13。Dify 源码：`services/dify_builder/agent/build.py:1580-1641`（常量与 `_terminal_retry_instruction`）、`:1767-1959`（`build_nodes` 的重试循环）。
 
@@ -145,7 +145,7 @@
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='WorkspaceResourcesTest,BuilderLoopTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='WorkspaceResourcesTest,BuilderLoopTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -279,7 +279,7 @@ git commit -m "feat(admin): add the workspace resource catalogue and the Dify-Bu
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='CliOptionsTest,ApiKeyResolverTest,GeneratedWorkflowFilesTest,GenerateWorkflowCliTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='CliOptionsTest,ApiKeyResolverTest,GeneratedWorkflowFilesTest,GenerateWorkflowCliTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -289,7 +289,7 @@ Expected: 编译失败。
 
 - [ ] **Step 4: 运行测试与手动确认**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test`
 Expected: 全过。
 手动：`mvn -o -pl :spring-ai-alibaba-admin-generator-core -q exec:java -Dexec.mainClass=com.alibaba.cloud.ai.studio.generator.cli.GenerateWorkflowCli -Dexec.args="--help"` 打印用法。
 
@@ -336,12 +336,12 @@ git commit -m "feat(admin): add the natural-language to admin workflow CLI test 
 
 - [ ] **Step 2: 确认默认构建跳过它**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='LiveSmokeTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='LiveSmokeTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: `Tests run: 1, Failures: 0, Errors: 0, Skipped: 1`（未设 `SAAGEN_LIVE`）。
 
 - [ ] **Step 3: 控制者运行实况冒烟并把结果写进台账**
 
-Run: `SAAGEN_LIVE=1 mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='LiveSmokeTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `SAAGEN_LIVE=1 mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='LiveSmokeTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 全过。失败的输出保留在 `generated/live/`，逐个分析是模型问题、提示词问题还是校验器漏放，记入台账并回到对应计划修。
 
 - [ ] **Step 4: 提交**

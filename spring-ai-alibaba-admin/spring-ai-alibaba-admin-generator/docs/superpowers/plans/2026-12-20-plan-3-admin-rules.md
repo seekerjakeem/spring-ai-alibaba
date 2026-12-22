@@ -8,7 +8,7 @@
 
 **Architecture:** 全部放在 `com.alibaba.cloud.ai.studio.generator.admin` 包，都是静态工具类，输入输出都是 JSON 树（`Map` / `List` / 标量），节点采用流水线内部的形状（见下）。它们只陈述 admin 的事实，不含任何流程控制；计划 4 的 `WorkflowEngine` 适配器把这些类接到 Dify 的通用算法上。正确性靠两类测试保证：规则的正反用例，以及**用数据库里的真实样例做黄金测试**（完整的样例必须全部通过发布校验镜像、修复集对它们必须是空操作）。
 
-**Tech Stack:** Java 17、Jackson 2.18.2、JUnit 5.11.4（含 params）。
+**Tech Stack:** Java 17、Jackson 2.17.3、JUnit 5.10.5（含 params）。
 
 **Spec:** `docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md` §9.1–§9.8。事实依据：`docs/admin-workflow-json-源码与数据核对.md`；admin 源码 `graph/spring-ai-alibaba/spring-ai-alibaba-admin/spring-ai-alibaba-admin-server-core/src/main/java/com/alibaba/cloud/ai/studio/core/workflow/processor/`；数据库样例 `docs/admin-db-snapshot/application_version/<id>.json`。
 
@@ -26,7 +26,7 @@
 - 数据库样例是 admin 的最终形状（`config.input_params` / `config.output_params` / `config.node_param`，容器子节点在 `node_param.block` 里）。测试统一通过测试辅助类 `AdminSnapshots` 转成内部形状，不要在各测试里各写一套转换。
 - admin 的发布校验文案**逐字照抄**源码（英文，含全角冒号等标点），便于用户在 admin 里看到同一句话。源码里的空指针隐患（如 `left == null` 时仍调用 `left.getValue()`）在镜像里做空值保护，并在 Javadoc 里注明。
 - 代码注释与 Javadoc 用中文；每个镜像自 admin 的方法 Javadoc 注明来源（`@see admin <类名>#<方法名>` 与行号）。
-- 不新增第三方依赖；Maven 一律离线：`mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='<类名>' -Dsurefire.failIfNoSpecifiedTests=false`。
+- 不新增第三方依赖；Maven 一律离线：`mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='<类名>' -Dsurefire.failIfNoSpecifiedTests=false`。
 - 提交信息用 conventional commits，作用域 `admin`，结尾带 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
 - 规则类不打印日志、不访问网络或数据库。
 - **实现与测试期望不符时以 admin 源码与数据库样例为准**；发现设计文档（§9）与源码冲突时，在报告里明确指出，不要自行改规则。
@@ -129,7 +129,7 @@ class AdminSnapshotsTest {
 ```
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='AdminNodeTypesTest,AdminSnapshotsTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminNodeTypesTest,AdminSnapshotsTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败（类不存在）。
 
 - [ ] **Step 3: 实现**
@@ -201,7 +201,7 @@ class AdminIdSchemeTest {
 ```
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='AdminIdSchemeTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminIdSchemeTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -292,7 +292,7 @@ class AdminReferenceSyntaxTest {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='AdminReferenceSyntaxTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminReferenceSyntaxTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -372,7 +372,7 @@ class AdminOutputDeclarationsTest {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='AdminOutputDeclarationsTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminOutputDeclarationsTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -457,7 +457,7 @@ class AdminBranchHandlesTest {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='AdminBranchHandlesTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminBranchHandlesTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -584,7 +584,7 @@ class AdminNodeChecksTest {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='AdminNodeChecksTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminNodeChecksTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -679,7 +679,7 @@ class AdminNormalizersTest {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='AdminNormalizersTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminNormalizersTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -773,7 +773,7 @@ class AdminNodeSnippetsTest {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='AdminNodeSnippetsTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminNodeSnippetsTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -833,7 +833,7 @@ git commit -m "feat(admin): add builder snippets for the basic and output node t
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='AdminNodeSnippetsTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminNodeSnippetsTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 新用例失败（`IllegalArgumentException`：类型尚无片段）。
 
 - [ ] **Step 3: 实现**
@@ -896,7 +896,7 @@ git commit -m "feat(admin): add builder snippets for the control-flow node types
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='AdminNodeSnippetsTest,AdminNodeTypeDescriptionsTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminNodeSnippetsTest,AdminNodeTypeDescriptionsTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 新用例失败。
 
 - [ ] **Step 3: 实现**
@@ -913,7 +913,7 @@ Expected: 新用例失败。
 
 - [ ] **Step 4: 运行测试与全量回归确认通过**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test`
 Expected: 全过。
 
 - [ ] **Step 5: 提交**

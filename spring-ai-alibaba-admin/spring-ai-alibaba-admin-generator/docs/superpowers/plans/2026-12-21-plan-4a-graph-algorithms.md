@@ -8,7 +8,7 @@
 
 **Architecture:** `generator.engine.WorkflowEngine` 是引擎事实的唯一入口；`generator.graph` 下的算法类只含 Dify 的通用控制流。admin 的事实由 `AdminEngine`（委托计划 3 的规则类）提供。正确性靠两层证据：①测试域里有一个"Dify 语义的测试引擎"`DifyTestEngine`，把上游 `test_runner.py` 中直接调用被测函数的测试原样移植过来，证明通用算法与 Dify 逐条一致；②`AdminEngine` 走 admin 形状的用例，并用 13 份完整的数据库样例做"后处理 + 校验 + 序列化"的往返黄金测试。
 
-**Tech Stack:** Java 17、Jackson 2.18.2、JUnit 5.11.4（含 params）。
+**Tech Stack:** Java 17、Jackson 2.17.3、JUnit 5.10.5（含 params）。
 
 **Spec:** `docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md` §5、§7[7][8]、§9.2–§9.7。Dify 源码：`graph/dify/api/services/workflow_generation/runner.py`、`graph_normalizers.py`；上游测试：`graph/dify/api/tests/unit_tests/services/workflow_generation/test_runner.py`。
 
@@ -24,7 +24,7 @@
 - 错误文案里的 Python `repr`：字符串用 `PyRepr.repr(String)`，列表用 `PyRepr.reprList(List)`。
 - 排序一律显式：引用按 `(nodeId, variable)` 排序；同一张图的错误列表顺序稳定。
 - 代码注释与 Javadoc 用中文；每个移植方法注明 Dify 来源（`@see runner.py:<行号> <函数名>`）。
-- 不新增第三方依赖；Maven 一律离线：`mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='<类名>' -Dsurefire.failIfNoSpecifiedTests=false`。
+- 不新增第三方依赖；Maven 一律离线：`mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='<类名>' -Dsurefire.failIfNoSpecifiedTests=false`。
 - 提交信息用 conventional commits，作用域 `generator` 或 `admin`，结尾带 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
 - **测试期望值**：上游测试的期望值照搬上游；admin 形状用例的期望值已按 Dify 算法逐条推演并写在本计划里。实现与期望不符时，先回到对应的源（Dify 或 admin）复核，在报告里给出证据，不得凭猜测改任何一方。
 
@@ -287,7 +287,7 @@ class AdminNodeShapeTest {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='PyReprTest,AdminEngineTest,AdminNodeShapeTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='PyReprTest,AdminEngineTest,AdminNodeShapeTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败（类不存在）。
 
 - [ ] **Step 3: 实现**
@@ -353,7 +353,7 @@ git commit -m "feat(admin): add the WorkflowEngine seam with the admin implement
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='DifyEngineTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='DifyEngineTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败（`DifyTestEngine` 不存在）。
 
 - [ ] **Step 3: 实现 `DifyTestEngine`**
@@ -443,7 +443,7 @@ class Admin {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='NodeIdSanitizerTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='NodeIdSanitizerTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -530,7 +530,7 @@ git commit -m "feat(admin): port node id sanitization with cross-reference rewri
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='TopLevelLayoutTest,GraphDefaultsTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='TopLevelLayoutTest,GraphDefaultsTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -624,7 +624,7 @@ private static List<String> repaired(List<Map<String, Object>> nodes, List<Map<S
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='BranchHandleRepairTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='BranchHandleRepairTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -712,7 +712,7 @@ private static Object param(List<Map<String, Object>> nodes, int i, String field
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='VariableReconcilerTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='VariableReconcilerTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -830,7 +830,7 @@ private static Map<String, Object> node(Map<String, Object> graph, int i) { retu
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='StructureValidatorTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='StructureValidatorTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -976,7 +976,7 @@ void realSamplesSurvivePostprocessValidationAndRoundTrip(long versionId) {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='GraphPostprocessorTest,AdminSerializeTest,AdminGoldenTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='GraphPostprocessorTest,AdminSerializeTest,AdminGoldenTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败 / 断言失败（`serialize` 仍是深拷贝、没有 `GraphPostprocessor`）。
 
 - [ ] **Step 3: 实现**
@@ -998,7 +998,7 @@ Expected: 编译失败 / 断言失败（`serialize` 仍是深拷贝、没有 `Gr
 
 - [ ] **Step 4: 运行测试与全量回归确认通过**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test`
 Expected: 全过。
 
 - [ ] **Step 5: 提交**

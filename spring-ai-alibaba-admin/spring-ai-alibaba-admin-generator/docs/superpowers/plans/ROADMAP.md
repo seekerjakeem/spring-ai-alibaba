@@ -28,7 +28,7 @@
   - `.superpowers/sdd/…`——台账（未纳入版本控制，**今后以这里的为准**）。
   - `generator-integration/`——**尚未创建**，由计划 V 建立（依赖 admin core，放真实引擎校验）。
 - 在 admin 的 `pom.xml` 的 `<modules>` 里加了一行；没有把本模块加为 server-start 的依赖。
-- 构建命令一律在 fork 的 `spring-ai-alibaba-admin/` 目录下执行：`mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`。**Maven 参数直接写在命令里，不经 shell 变量、不套函数**（zsh 不会按空格拆分变量，今天因此三次得到"退出码 0 但测试没跑"的假成功）。
+- 构建命令一律在 fork 的 `spring-ai-alibaba-admin/` 目录下执行：`mvn -o -pl :spring-ai-alibaba-admin-generator-core test`。**Maven 参数直接写在命令里，不经 shell 变量、不套函数**（zsh 不会按空格拆分变量，今天因此三次得到"退出码 0 但测试没跑"的假成功）。
 - 迁移验收（提交 18f7cb4c4）：jsonrepair 单测 50 个 0 失败 3 跳过；黄金语料子集 330/330、26/26；全量 51 个，0 失败，3 个预期跳过。用户工作区里未提交的 15 处改动在迁移前后完全一致。
 - **许可（用户决定 2026-12-21）**：这是内部验证，暂不处理开源许可协议的问题。不修改 fork 的许可检查配置；移植文件保留 MIT 声明。以后如果要开源，再回头处理 Apache 2.0 与 MIT 的文件头并存问题。
 - 提交：`bb4a0ef05`（文档）、`22867b64e`（路线图）、`18f7cb4c4`（模块骨架 + 源码）。

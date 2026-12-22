@@ -8,7 +8,7 @@
 
 **Architecture:** 主流程与各阶段只含 Dify 的通用控制流，文本与引擎事实经 `WorkflowEngine`（计划 4a）和新的 `PromptTemplates` 取。与计划 4a 同样的两层证据：测试域里的 `DifyPromptTemplates`（Dify 提示词原文）+ `DifyTestEngine` 让上游 `test_runner.py` 里走端到端的测试原样移植；`AdminPromptTemplates` 走 admin 形状的端到端用例。
 
-**Tech Stack:** Java 17、Jackson 2.18.2、JUnit 5.11.4（含 params）。
+**Tech Stack:** Java 17、Jackson 2.17.3、JUnit 5.10.5（含 params）。
 
 **Spec:** `docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md` §7、§10、§11。Dify 源码：`runner.py`、`core/workflow/generator/`（`prompts/*.py`、`tool_catalogue.py`）、`services/workflow_generation/output_contracts.py`。
 
@@ -69,7 +69,7 @@
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='SequenceMatcherTest,ToolCatalogueTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='SequenceMatcherTest,ToolCatalogueTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -136,7 +136,7 @@ git commit -m "feat(admin): port the tool catalogue, scoring, routing selection 
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='DifyPromptTemplatesTest,PromptFormattingTest,OutputContractsTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='DifyPromptTemplatesTest,PromptFormattingTest,OutputContractsTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -219,7 +219,7 @@ class AdminPromptTemplatesTest {
 ```
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='AdminPromptTemplatesTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminPromptTemplatesTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -347,7 +347,7 @@ public final class AdminFixtures {
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='PlannerStageTest,PlanParsingTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='PlannerStageTest,PlanParsingTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -417,7 +417,7 @@ git commit -m "feat(admin): port the planner stage, its schema contract and plan
 ```
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='NodeBuilderStageTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='NodeBuilderStageTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -513,7 +513,7 @@ git commit -m "feat(admin): port the parallel node builder stage and add the scr
 
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='GraphAssemblerTest,ToolHydratorTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='GraphAssemblerTest,ToolHydratorTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -632,7 +632,7 @@ private static final Map<String, String> CONFIGS = Map.of(
 ```
 - [ ] **Step 2: 运行测试确认失败**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test -Dtest='WorkflowGeneratorTest,AdminEndToEndTest' -Dsurefire.failIfNoSpecifiedTests=false`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='WorkflowGeneratorTest,AdminEndToEndTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
 
 - [ ] **Step 3: 实现**
@@ -645,7 +645,7 @@ Expected: 编译失败。
 
 - [ ] **Step 4: 运行测试与全量回归确认通过**
 
-Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core -q test`
+Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test`
 Expected: 全过。
 
 - [ ] **Step 5: 提交**
