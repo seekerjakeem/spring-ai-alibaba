@@ -36,8 +36,10 @@ import java.util.Optional;
  * {@link #fromCode(String)} 对 {@code "AppCustom"} 返回空。
  *
  * <p>
- * 该表由计划 3·任务 1 的 Interfaces 与设计文档 §9.1 的角色表共同定义；{@link #plannerVocabulary()} 采用设计文档
- * §9.1 的清单顺序（18 个），与枚举声明顺序有意不同。
+ * 该表由计划 3·任务 1 的 Interfaces 与设计文档 §9.1 的角色表共同定义。{@link #plannerVocabulary()} 的<b>成员</b>是
+ * 设计文档 §9.1 的 18 个；它的<b>顺序</b>取自计划那段 Interfaces 的清单，<b>不是</b> §9.1 的书写顺序（实测 §9.1 把
+ * {@code VariableHandle} 排在 {@code VariableAssign} 之前、把 {@code Input}/{@code Output}/{@code End} 排在最后，
+ * 与这里的顺序不同）——本节第一段那句"设计文档只给集合、不给序列"同样适用于它，所以顺序按本模块自己的顺序冻结。
  *
  * @see admin NodeTypeEnum（spring-ai-alibaba-admin-server-runtime/.../domain/workflow/NodeTypeEnum.java）
  * @see docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md §9.1
@@ -110,7 +112,7 @@ public enum AdminNodeTypes {
 	/** 应用组件节点；仅在资源目录列出应用组件时才可选。 */
 	COMPONENT("AppComponent");
 
-	/** Planner 可选的 18 个类型码，顺序取自设计文档 §9.1（与枚举声明顺序不同）。 */
+	/** Planner 可选的 18 个类型码；成员取自设计文档 §9.1，顺序按本模块自己的顺序（与枚举声明顺序不同）。 */
 	private static final List<String> PLANNER_VOCABULARY = List.of("Start", "Input", "Output", "End", "LLM", "Retrieval",
 			"Script", "Judge", "Classifier", "Iterator", "Parallel", "VariableAssign", "VariableHandle", "API", "Plugin",
 			"MCP", "ParameterExtractor", "AppComponent");
@@ -164,10 +166,10 @@ public enum AdminNodeTypes {
 	 */
 	public String startMarker() {
 		if (this == ITERATOR) {
-			return "IteratorStart";
+			return ITERATOR_START.code();
 		}
 		if (this == PARALLEL) {
-			return "ParallelStart";
+			return PARALLEL_START.code();
 		}
 		throw new IllegalStateException(notAContainerMessage());
 	}
@@ -178,10 +180,10 @@ public enum AdminNodeTypes {
 	 */
 	public String endMarker() {
 		if (this == ITERATOR) {
-			return "IteratorEnd";
+			return ITERATOR_END.code();
 		}
 		if (this == PARALLEL) {
-			return "ParallelEnd";
+			return PARALLEL_END.code();
 		}
 		throw new IllegalStateException(notAContainerMessage());
 	}
@@ -223,7 +225,7 @@ public enum AdminNodeTypes {
 	}
 
 	/**
-	 * Planner 可选的类型码清单（18 个），顺序取自设计文档 §9.1。
+	 * Planner 可选的类型码清单（18 个）；成员是设计文档 §9.1 的 18 个，顺序按本模块自己的顺序（§9.1 只定成员，不定次序）。
 	 * @return 类型码列表
 	 */
 	public static List<String> plannerVocabulary() {

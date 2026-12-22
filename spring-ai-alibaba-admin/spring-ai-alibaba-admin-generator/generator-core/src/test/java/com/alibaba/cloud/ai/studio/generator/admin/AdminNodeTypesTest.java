@@ -47,6 +47,10 @@ class AdminNodeTypesTest {
 		assertEquals("ParallelStart", AdminNodeTypes.PARALLEL.startMarker());
 		assertEquals("ParallelEnd", AdminNodeTypes.PARALLEL.endMarker());
 		assertThrows(IllegalStateException.class, () -> AdminNodeTypes.LLM.startMarker());
+		// endMarker 的拒绝分支同样要钉住（非容器两种标记都必须抛）
+		assertThrows(IllegalStateException.class, () -> AdminNodeTypes.LLM.endMarker());
+		assertThrows(IllegalStateException.class, () -> AdminNodeTypes.ITERATOR_END.startMarker());
+		assertThrows(IllegalStateException.class, () -> AdminNodeTypes.PARALLEL_START.endMarker());
 	}
 
 	@Test
@@ -55,6 +59,7 @@ class AdminNodeTypesTest {
 			assertEquals(t, AdminNodeTypes.fromCode(t.code()).orElseThrow());
 		}
 		assertTrue(AdminNodeTypes.fromCode("AppCustom").isEmpty());
+		assertTrue(AdminNodeTypes.fromCode("AgentGroup").isEmpty());   // 另一个有意不收的码
 		assertTrue(AdminNodeTypes.fromCode("llm").isEmpty()); // 大小写敏感；无处理器的不收
 	}
 
