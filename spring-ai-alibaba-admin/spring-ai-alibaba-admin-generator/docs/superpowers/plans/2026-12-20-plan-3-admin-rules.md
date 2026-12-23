@@ -540,7 +540,7 @@ class AdminNodeChecksTest {
         rejects(10020L, "LLM_9V8G", d -> param(d).put("prompt_content", ""), null);              // 系统提示词还在 → 仍然通过（null 表示"无错误"）
         rejects(10005L, "Script_Ylz6", d -> param(d).put("script_content", " "), "[Script] is empty");
         rejects(10005L, "Script_Ylz6", d -> input(d).get(0).put("value", null), "input param [input1] is empty or is illegal");
-        rejects(10026L, "Retrieval_sjVQ", d -> input(d).get(0).put("value", null), "input param [input] is empty or is illegal");
+        rejects(10026L, "Retrieval_sjVQ", d -> input(d).get(0).put("value", null), "Input is empty");   // RetrievalExecuteProcessor:158-165 覆写了 checkInputParams，文案与基类不同
         rejects(10018L, "Judge_zMrH", d -> branch(d, "qZWF").put("conditions", List.of()), "No conditions selected;");
         rejects(10018L, "Judge_zMrH", d -> branch(d, "qZWF").put("id", "other"), "There are one or more conditional branches with no subsequent nodes;");
         rejects(10018L, "Judge_zMrH", d -> condition(branch(d, "qZWF"), 0).put("operator", ""), "Operator not selected;");
@@ -590,6 +590,8 @@ class AdminNodeChecksTest {
 
 Run: `mvn -o -pl :spring-ai-alibaba-admin-generator-core test -Dtest='AdminNodeChecksTest' -Dsurefire.failIfNoSpecifiedTests=false`
 Expected: 编译失败。
+
+- **计划与源码冲突（2026-12-23 实测）**：`RetrievalExecuteProcessor` 在 `:158-165` **覆写了** `checkInputParams`，它的输入错误文案是 `Input is empty`（且 `input_params` 为空时也报），**不是**基类的 `input param [<key>] is empty or is illegal`。计划原来那条断言已按源码改正；设计文档 §9.7 对此只写了"input_params 的 value 非空"，所以以源码为准。
 
 - [ ] **Step 3: 实现**
 
