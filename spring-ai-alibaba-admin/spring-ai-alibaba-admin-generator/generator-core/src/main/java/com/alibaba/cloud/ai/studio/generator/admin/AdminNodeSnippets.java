@@ -486,7 +486,7 @@ public final class AdminNodeSnippets {
 				- Do not write node_param.block: the runner assembles the container body (the start/end markers and \
 				the child nodes) itself.
 				- node_param keeps iterator_type "byArray", count_limit and empty variable_parameters and terminations.
-				- Keep count_limit within 500: the engine clamps any larger value to 500 silently.
+				- Keep the item count within 500: the engine caps how many items it walks at 500 and silently ignores the rest (count_limit is mainly a byCount bound).
 
 				""" + commonRules();
 	}
@@ -500,7 +500,7 @@ public final class AdminNodeSnippets {
 				- Set concurrent_size to between 1 and 10.
 				- Do not write node_param.block: the runner assembles the container body itself.
 				- node_param keeps batch_size "100" and error_strategy "terminated".
-				- Keep batch_size within 200: the engine clamps any larger value to 200 silently.
+				- Keep the input array within 200 items: the engine caps the number of items it processes at 200 and silently ignores the rest (batch_size itself is not read by the runner).
 
 				""" + commonRules();
 	}

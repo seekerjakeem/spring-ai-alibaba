@@ -20,7 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * {@link AdminNodeSnippets}：基础/输出类与控制流节点的 builder 速查片段。
+ * {@link AdminNodeSnippets}：基础/输出类、控制流与数据/工具类节点的 builder 速查片段。
  *
  * <p>
  * 每条速查片段都过两道关：示例 JSON 是严格 JSON 且只含 {@code input_params} / {@code output_params} /
@@ -29,9 +29,11 @@ import org.junit.jupiter.params.provider.MethodSource;
  * （运行时不认识的键会被静默忽略，等于用户的配置丢了）。规则正文必须写全计划 §3 的硬规则。
  *
  * <p>
- * 期望值取自计划 3·任务 8（六类基础/输出）与任务 9（Judge / Classifier / Iterator / Parallel 四类控制流）：
- * 四个参数化用例各跑 {@code basicTypes()} ∪ {@code controlFlowTypes()} 共 10 类，控制流的 Judge / Classifier
- * 出边在用例里按 {@link AdminBranchHandles} 连上。
+ * 期望值取自计划 3·任务 8（六类基础/输出）、任务 9（Judge / Classifier / Iterator / Parallel 四类控制流）与
+ * 任务 10（VariableHandle / VariableAssign / ParameterExtractor / MCP / API / Plugin / AppComponent / Input
+ * 八类数据与工具）：四个参数化用例各跑 {@code basicTypes()} ∪ {@code controlFlowTypes()} ∪
+ * {@code dataAndToolTypes()} 共 18 类（即 {@link AdminNodeTypes#plannerVocabulary()} 的全部成员），控制流的
+ * Judge 出边在用例里按 {@link AdminBranchHandles} 连上。
  */
 class AdminNodeSnippetsTest {
 
@@ -166,8 +168,9 @@ class AdminNodeSnippetsTest {
 	/** 运行时会静默钳制的两个上限必须写进规则（否则生成的配置被悄悄改小）。 */
 	@Test
 	void iteratorAndParallelStateTheEngineCaps() {
-		assertTrue(AdminNodeSnippets.rules("Iterator").contains("500"), AdminNodeSnippets.rules("Iterator"));
-		assertTrue(AdminNodeSnippets.rules("Parallel").contains("200"), AdminNodeSnippets.rules("Parallel"));
+		// 钉住"上限"的措辞本身，而不是只钉出现过的数字：把 500/200 改成 5000/2000 也必须失败
+		assertTrue(AdminNodeSnippets.rules("Iterator").contains("within 500"), AdminNodeSnippets.rules("Iterator"));
+		assertTrue(AdminNodeSnippets.rules("Parallel").contains("within 200"), AdminNodeSnippets.rules("Parallel"));
 	}
 
 	/** 节点的 id 约定：{@code <Type>_a1b2}。 */
