@@ -251,4 +251,27 @@ class AdminNormalizersTest {
 		return node;
 	}
 
+
+	/** 裸表达式的字符集那一半同样要钉住：不在 admin 字符集里的带点字符串不算引用（否则 `a b.c` 也会被当引用）。 */
+	@Test
+	void bareDetectionRequiresTheAdminCharsetNotJustADot() {
+		Map<String, Object> node = llmWithInputParams(List.of(param("ws", null, "a b.c"), param("semi", null, "x.y;z"),
+				param("ok", null, "Start_x.city"), param("num", null, "1.5")));
+		assertTrue(AdminNormalizers.normalizeValueFrom(node));
+		Map<String, String> vf = valueFromByKey(node);
+		assertEquals("input", vf.get("ws")); assertEquals("input", vf.get("semi"));
+		assertEquals("refer", vf.get("ok")); assertEquals("refer", vf.get("num"));
+	}
+	/** 返回的被改动 id 列表按"节点在入参列表里的顺序"排列，而不是按修复次序。 */
+	@Test
+	void changedIdsFollowTheNodeListOrder() {
+		// 两个节点都要真的被改到，否则"顺序"这条根本测不出来（第一次写的时候 Node_b 选了 10024，
+		// 它的 default 已经在 0 位、模型也已经等于 GLM 夹具，两个修复都没动它 → 断言拿到的是 [Node_a]）
+		Map<String, Object> a = llmWithInputParams(List.of(param("x", null, "${A.b}")));
+		Map<String, Object> b = llmWithInputParams(List.of(param("y", null, "literal")));
+		a.put("id", "Node_a"); b.put("id", "Node_b");
+		List<String> changed = AdminNormalizers.healNodesForPreflight(List.of(b, a), GLM);
+		assertEquals(List.of("Node_b", "Node_a"), changed);
+	}
 }
+
