@@ -853,7 +853,7 @@ git commit -m "feat(admin): add builder snippets for the basic and output node t
     assertTrue(AdminNodeSnippets.rules("Parallel").contains("concurrent_size"));
 }
 ```
-`examplePassesTheAdminPublishChecks` 对 Judge/Classifier 的断言：示例节点 + 每个声明分支一条出边 → 无错误；**不连任何边**时 → 有错误（文案包含 "no subsequent nodes" 或 "does not have a subsequent node"）。
+`examplePassesTheAdminPublishChecks` 的断言（2026-12-23 按源码修正）：**Judge** —— 示例节点 + 每个声明分支一条出边 → 无错误；**不连任何边**时 → 有错误（文案含 `no subsequent nodes` 或 `does not have a subsequent node`）。**Classifier 不做"不连边必须有错"的断言**：`ClassifierExecuteProcessor#checkNodeParam`（:538-575）只查基类输入、`modelConfig` 与 `conditions[].subject`，**其正文完全不使用 `graph`/edges**（已实测），所以不连边时它本来就该通过——计划原来把这条也套在 Classifier 上是错的。
 
 - [ ] **Step 2: 运行测试确认失败**
 
