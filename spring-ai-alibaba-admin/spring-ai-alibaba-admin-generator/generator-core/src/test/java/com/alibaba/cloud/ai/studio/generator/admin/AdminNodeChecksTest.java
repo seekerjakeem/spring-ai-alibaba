@@ -105,6 +105,16 @@ class AdminNodeChecksTest {
 			param(node).put("output_type", "json");
 			param(node).put("json_params", List.of());
 		}, "[output] is empty");
+		// 审查者指出这几个分支此前没有 rejects 覆盖：回归里"不再拒绝"也能过全部测试
+		rejects(10026L, "Retrieval_sjVQ", node -> param(node).put("knowledge_base_ids", List.of()), "[KnowledgeBase] is null");
+		rejects(10015L, "API_DQrL", node -> param(node).put("method", "HEAD"), "only POST/GET/PUT/DELETE/PATCH support");
+		// 10015 的 node_param.params 是空数组，所以这里自己放一项再把它置空
+		rejects(10015L, "API_DQrL", node -> param(node).put("params",
+				new java.util.ArrayList<>(List.of(new java.util.LinkedHashMap<>(Map.of("key", "q", "value_from", "input", "value", "1"))))
+				.stream().map(m -> { m.put("value", null); return m; }).toList()), "input param [");
+		rejects(10020L, "End_OJNP", node -> data(node).put("node_param", null), "[nodeParam] is null");
+		rejects(10018L, "Judge_zMrH", node -> condition(branch(node, "qZWF"), 0).put("left",
+				Map.of("value_from", "input", "type", "String")), "The left value is empty");
 	}
 
 	@Test

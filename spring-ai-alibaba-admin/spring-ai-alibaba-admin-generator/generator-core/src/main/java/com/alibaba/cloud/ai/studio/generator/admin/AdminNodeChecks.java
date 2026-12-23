@@ -57,7 +57,9 @@ import java.util.Set;
  * 没有条件 / 条件没选算子等；每句都以换行结尾；default 分支没有出边 → {@code [default] The conditional branch
  * does not have a subsequent node;}）。出边匹配用<b>最终 handle</b>：{@code source + "_" + 分支 id} 与
  * {@code source + "_default"}。源码里 {@code right} 那一处判的是 {@code left.getValue() == null}（源码自身的
- * 疏忽），本镜像<b>照抄</b>，不"顺手修好"；</li>
+ * 疏忽）。本镜像<b>保留这处判定的实质</b>（判的仍是 {@code left} 的 value，不是 {@code right} 的），
+ * 但<b>补上源码缺的 {@code left == null} 保护</b>——与全局约束"源码里的空指针隐患在镜像里做空值保护"一致；
+ * 所以这里是"保留判定实质 + 补空值保护"，不是连崩溃一起照抄；</li>
  * <li>{@code ClassifierExecuteProcessor}（:538-575）——基类输入检查 + {@code [modelConfig] is missing} +
  * 一段拼接文本（{@code [conditions] is missing;} 或 {@code [conditions.<下标>.subject] is missing;}，
  * 长度与下标<b>从 0 起</b>，{@code id == "default"} 的那条跳过）；</li>
