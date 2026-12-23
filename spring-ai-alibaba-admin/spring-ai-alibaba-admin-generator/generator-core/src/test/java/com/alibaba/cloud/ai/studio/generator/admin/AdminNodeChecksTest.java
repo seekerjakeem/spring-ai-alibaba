@@ -202,6 +202,12 @@ class AdminNodeChecksTest {
 		// 左值完好、算子不需要右值、right 缺失：什么都不报（那四个算子豁免）
 		assertEquals(List.of(),
 				checkAfter(10018L, "Judge_zMrH", node -> condition(branch(node, "qZWF"), 0).put("right", null)));
+		// 这个豁免不区分大小写（源码用的是 equalsIgnoreCase）：算子写成 IsNotNull、right 缺失，同样什么都不报
+		assertEquals(List.of(), checkAfter(10018L, "Judge_zMrH", node -> {
+			Map<String, Object> c = condition(branch(node, "qZWF"), 0);
+			c.put("operator", "IsNotNull");
+			c.put("right", null);
+		}));
 		// 左值为空、算子没选：只报左值和算子两句，第三处不再重复（算子空白时它不触发）
 		assertEquals(List.of(prefix + line + "Operator not selected;\n"), checkAfter(10018L, "Judge_zMrH", node -> {
 			Map<String, Object> c = condition(branch(node, "qZWF"), 0);
