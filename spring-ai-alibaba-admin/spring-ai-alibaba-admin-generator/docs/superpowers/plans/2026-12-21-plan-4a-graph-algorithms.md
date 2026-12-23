@@ -1,6 +1,11 @@
 # 实施计划 4a：图算法与结构校验（Dify 通用算法移植 + admin 引擎适配）
 
-> **开工前必须先定的一件事（2026-12-23 用户确认，来自计划 3 的收尾；详见计划 3「已知边界与留给消费者的契约」第 12 条）**：**数组里的非对象元素、类型写错的容器由谁校验。** 计划 3 的三个规则类（`AdminNodeChecks.asList`、`AdminBranchHandles`、`AdminOutputDeclarations`）都静默跳过这种元素，而 admin 那边必败——实测：字符串元素在 Jackson 反序列化时抛 `IllegalArgumentException`，`null` 元素能反序列化、随后空指针；同一类的还有类型写错的容器（如 Judge 的 `branches: "x"`：admin 抛 `MismatchedInputException`，镜像放行）。目前只有真实引擎那一层（`EngineValidator`）兜得住。本计划要在动手前决定它落在哪一层（任务 7 的结构校验、改成响亮失败、还是在各规则类里各报一条），并写进 `WorkflowEngine` 的契约。**不要悄悄略过这一条。**
+> **形状关——已定（2026-12-23，用户在三个方案里选定"放进结构校验，集中一处"；来源是计划 3「已知边界与留给消费者的契约」第 12 条）。** 数组里的非对象元素（`input_params: ["abc"]`、`[null]`）与类型写错的容器（如 Judge 的 `branches: "x"`）在 admin 那边必败（字符串元素与类型写错的容器在 Jackson 反序列化时抛异常，`null` 元素能反序列化、随后空指针），而计划 3 的三个规则类（`AdminNodeChecks.asList`、`AdminBranchHandles`、`AdminOutputDeclarations`）会静默跳过。**决定：**
+> - `WorkflowEngine` 多一个方法 `List<String> shapeProblems(Map<String, Object> node)`：返回逐条带路径的文案，空 = 没问题。`DifyTestEngine` 恒返回空（Dify 对应的是按 schema 检查模型输出，不在逐函数移植范围内）。
+> - `StructureValidator.validate` 的**第 0 步**是形状关：对每个节点调 `engine.shapeProblems`，有则一条 `INVALID_SCHEMA`（带 `nodeId`，detail = 各行用 `"\n"` 连接）。**有形状问题的节点不再跑 admin 发布校验镜像**——先修形状，免得同一个节点报两套错。
+> - `AdminEngine.shapeProblems` 委托 `AdminNodeShape`。形状表（哪些字段是对象、哪些是对象数组）**必须量自 admin 各处理器的 `NodeParam` 类**：写任务 7 的任务说明时逐类量出来写进去，不凭印象；标量类型写错（如 `type: 5`）不归形状关管（Jackson 会做标量强制，规则类已按"缺失"处理）。
+> - 文案格式（可检索、不带取值）：数组元素不是对象 → `<路径>[<下标>] must be an object`；对象数组字段存在但不是数组 → `<路径> must be an array of objects`；对象字段存在但不是对象 → `<路径> must be an object`。路径从 `data` 之下写起（如 `input_params`、`node_param.branches`、`node_param.groups[0].variables`）。
+> - 计划 3 的三个规则类**保持不动**：它们对畸形输入是空安全的，形状关在此之前已经拦下。
 
 > **构建约定（2026-12-21 迁入 fork 后）**：本模块是 spring-ai-alibaba-admin 的子模块。文中所有 `mvn` 命令都在 fork 的 `spring-ai-alibaba-admin/` 目录下执行，并带 `-pl :spring-ai-alibaba-admin-generator-core`；源码路径 `generator-core/src/…` 相对该目录下的 `spring-ai-alibaba-admin-generator/`。本文件与设计稿位于 `spring-ai-alibaba-admin-generator/docs/superpowers/`。
 
@@ -103,6 +108,7 @@
     void fillEdgeDefaults(Map<String, Object> edge);                                           // 原地修改
     void decorateEdge(Map<String, Object> edge, Map<String, Object> sourceNode, Map<String, Object> targetNode);   // 原地修改
     Map<String, Object> newMarkerNode(String containerId, String markerType, int realChildCount);
+    List<String> shapeProblems(Map<String, Object> node);   // 形状关（见文首）：数组里的非对象元素、类型写错的容器；任务 7 补全
     void stampContainerChild(Map<String, Object> child, String parentId, String parentType, int childIndex);   // 原地修改
     double layoutXOffset(); double layoutXStep(); double layoutYOffset(); double layoutYStep();
     // —— 修复与校验
@@ -216,6 +222,7 @@ class AdminEngineTest {
     @Test void scaffoldedHooksAreEmptyForNow() {
         Map<String, Object> graph = Graphs.graph(List.of(), List.of());
         assertTrue(engine.extraStructuralChecks(graph, null).isEmpty());        // 任务 7 补全
+        assertTrue(engine.shapeProblems(Json.readMap("{\"id\":\"LLM_x\",\"data\":{\"type\":\"LLM\",\"input_params\":[\"abc\"]}}")).isEmpty());   // 任务 7 补全：形状关
         assertEquals(graph, engine.serialize(graph));                            // 任务 8 补全
     }
 }
@@ -304,7 +311,7 @@ Expected: 编译失败（类不存在）。
   - handle：`declaredBranchKeys`、`nameAliases`、`isPlainFailBranch` 委托 `AdminBranchHandles`；**但 `declaredBranchKeys` 必须先用 `AdminNodeTypes.supportsTryCatch()` 过滤**——admin 运行时只对 `{Script, API, Plugin, MCP}` 生效 failBranch （`CommonConfig.java:101-102`、`AbstractExecuteProcessor.handleTryCatch` 对其余类型直接 return），而 `AdminBranchHandles` 与 Dify 一样只看策略、不看类型；LLM 这类非支持类型配了 `failBranch` 时**不得**声明 `fail` 键（见计划 3 的"已知边界与留给消费者的契约"第 1 条）；`uncountedUnusedKeys` = `{"fail"}`；`edgeKey(raw, sourceId)`：`null` / `""` / `"source"` / 等于 `sourceId` → `"source"`，以 `sourceId + "_"` 开头 → 去掉前缀，否则原样；`qualifyHandle` 委托 `AdminBranchHandles.qualify`。
   - `healNodes` 委托 `AdminNormalizers.healNodesForPreflight(nodes, selection)`。
   - `toolIdentityProblems`：非 MCP / Plugin 节点返回空；MCP 的身份 = `"mcp:" + node_param.server_code + "/" + node_param.tool_name`，Plugin 的身份 = `"plugin:" + node_param.plugin_id + "/" + node_param.tool_name`；任一部分为空 → `"Tool node '" + node.id + "' missing provider / tool name"`；不在 `installedTools` → `"Tool " + 身份 + " is not installed for this tenant"`。
-  - `extraStructuralChecks` 本任务返回空列表（任务 7 补全）；`serialize` 本任务返回入参的深拷贝（任务 8 补全）。
+  - `extraStructuralChecks` 本任务返回空列表（任务 7 补全）；`shapeProblems` 本任务返回空列表（任务 7 补全，委托 `AdminNodeShape`）；`serialize` 本任务返回入参的深拷贝（任务 8 补全）。
 - `AdminNodeShape`（包内可见的静态方法；`AdminEngine` 的形状方法全部委托它）：
   - `newMarkerNode`：`{type: "custom", parentId: 容器 id, position: 起始 {50, 152} / 结束 {375 + 430 × n, 152}, width: 200, data: {type: 标记类型, title: "", desc: "", selected: false, input_params: [], output_params: [], node_param: {}}}`（`id` 由调用方经 `markerNodeId` 设置）。
   - `stampContainerChild`：`parentId`、`position` 缺失时补 `{375 + 430 × childIndex, 152}`。
@@ -750,7 +757,7 @@ git commit -m "feat(admin): port the two-pass variable reference reconciliation"
 **Interfaces:**
 - Produces: `public final class StructureValidator { public static List<GenerateError> validate(Map<String, Object> graph, WorkflowEngine engine, ValidationContext ctx); }`（`ctx` 为 `null` = 不做目录类检查）。
 - Consumes: 任务 1、2；`VariableReconciler.orderedRefs`；`BranchHandleRepair.undeclared`；计划 3 的 `AdminNodeChecks`。
-- **待定（见文首）**：数组里的非对象元素（`["abc"]`、`[null]`）与类型写错的容器（如 `branches: "x"`）是否在这里报错，开工前先定；定了之后再写对应用例。
+- **形状关（已定，见文首）**：`StructureValidator.validate` 的第 0 步，经 `engine.shapeProblems`；`AdminEngine.shapeProblems` 委托 `AdminNodeShape`，形状表量自 admin 各处理器的 `NodeParam` 类。对应用例见下方 `Admin` 一节的「形状关」部分。
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -852,6 +859,7 @@ Expected: 编译失败。
 10. 分支 handle：`BranchHandleRepair.undeclared` → `INVALID_BRANCH_HANDLE` "Edge {node} -> {target} uses handle {handle!r}, which the branch node does not declare; it declares {declared 的 reprList}"（带 `nodeId`）。
 11. 未解析引用（`_collect_unresolved_refs`）：对 `VariableReconciler.orderedRefs` 里每个（已排序的）引用：`engine.alwaysResolved(nodeId)` → 跳过；`engine.namespaceStatus(graph, nodeId, variable)` 非 `empty` → 已声明跳过，未声明 → `UNRESOLVED_REFERENCE` "Conversation variable '{variable}' is not declared in global_config.variable_config.conversation_params"；目标节点不存在 → `UNKNOWN_NODE_REFERENCE` "Reference {display} points at unknown node {id!r}"（带 `nodeId`）；`engine.declaresVariable(target, variable)` 为假 → `UNRESOLVED_REFERENCE` "Reference {display} not declared on node {id!r}" + `engine.unresolvedReferenceHint(target.data)`（带 `nodeId`）。
 12. `engine.extraStructuralChecks(graph, ctx)`。
+0. **形状关（先于以上 12 项）**：对每个节点调 `engine.shapeProblems(node)`，非空则一条 `INVALID_SCHEMA`（带 `nodeId`，detail = 各行用 `"\n"` 连接），并记下该节点；第 12 步里的 admin 发布校验镜像**跳过**这些节点。
 
 `AdminEngine.extraStructuralChecks`（接在 Dify 的 12 项之后，按此顺序）：
 - 每个非终止类型（End / IteratorEnd / ParallelEnd）的节点至少一条出边，否则 `MISSING_SUCCESSOR` "Node '{id}' has no successor node"。
