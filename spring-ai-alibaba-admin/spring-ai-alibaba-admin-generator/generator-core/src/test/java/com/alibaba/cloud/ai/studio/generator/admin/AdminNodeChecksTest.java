@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -128,6 +129,96 @@ class AdminNodeChecksTest {
 	}
 
 	/**
+	 * 补审发现的覆盖缺口（任务 6 的修复提交当时没有再复审，2026-12-23 补审时查出）：下面每一条对应的"停掉拒绝"的
+	 * 变异，此前都能过全部用例。每条断言的都是<b>完整列表</b>而不是"包含某句"，所以"短路后只报这一句"也一并钉住。
+	 */
+	@Test
+	void everyRejectionBranchStopsPassingWhenItIsSwitchedOff() {
+		String base = "input param [%s] is empty or is illegal";
+		// 基类输入检查是各类型各自调用一次的，逐类钉住（此前只有 Script 的被钉住）
+		assertEquals(List.of(base.formatted("city")),
+				checkAfter(10025L, "Parallel_VypS", node -> input(node).get(0).put("value", null)));
+		assertEquals(List.of(base.formatted("query")),
+				checkAfter(10007L, "MCP_TnJt", node -> input(node).get(0).put("value", null)));
+		assertEquals(List.of(base.formatted("encode")),
+				checkAfter(10011L, "Plugin_VgX0", node -> input(node).get(0).put("value", null)));
+		assertEquals(List.of(base.formatted("input")),
+				checkAfter(10024L, "Classifier_wDI3", node -> input(node).get(0).put("value", null)));
+		assertEquals(List.of(base.formatted("cities")),
+				checkAfter(10021L, "Iterator_NTHb", node -> input(node).get(0).put("value", null)));
+		// 10018 的 Judge 没有 input_params，自己放一项（值缺失）
+		assertEquals(List.of(base.formatted("input1")),
+				checkAfter(10018L, "Judge_zMrH", node -> data(node).put("input_params", List.of(nullValued("input1")))));
+		// AppComponent 不在样例里，用合成节点
+		Map<String, Object> component = syntheticNode("AppComponent", List.of(nullValued("input1")),
+				Map.of("code", "c", "type", "basic", "output_type", "text"));
+		assertEquals(List.of(base.formatted("input1")), AdminNodeChecks.check(component, List.of()));
+		// ParameterExtractor 的模型配置
+		assertEquals(List.of("[modelConfig] is missing"),
+				checkAfter(10027L, "ParameterExtractor_PDbI", node -> param(node).remove("model_config")));
+		// API：params 与 headers 各自跑一遍输入检查，断言整句
+		assertEquals(List.of(base.formatted("q")),
+				checkAfter(10015L, "API_DQrL", node -> param(node).put("params", List.of(nullValued("q")))));
+		assertEquals(List.of(base.formatted("h")),
+				checkAfter(10015L, "API_DQrL", node -> param(node).put("headers", List.of(nullValued("h")))));
+		// Output 不在样例里：两条规则，以及 node_param 为 null 时的短路
+		Map<String, Object> output = syntheticNode("Output", List.of(), Map.of("output", "${LLM_9V8G.output}"));
+		assertTrue(AdminNodeChecks.check(output, List.of()).isEmpty());
+		data(output).put("node_param", new LinkedHashMap<>(Map.of("output", "")));
+		assertEquals(List.of("[output] is empty"), AdminNodeChecks.check(output, List.of()));
+		data(output).put("node_param", null);
+		assertEquals(List.of("[nodeParam] is null"), AdminNodeChecks.check(output, List.of()));
+		// End：node_param 为 null 时只报这一句（去掉 return 会再多报一句 [output] is empty）
+		assertEquals(List.of("[nodeParam] is null"),
+				checkAfter(10020L, "End_OJNP", node -> data(node).put("node_param", null)));
+		// Judge：条件缺 left 时走的是补上的空值保护，报文案而不是空指针。right 必须在场，否则第三处判定会先短路
+		String judgeText = String.join("\n", checkAfter(10018L, "Judge_zMrH", node -> {
+			Map<String, Object> c = condition(branch(node, "qZWF"), 0);
+			c.put("left", null);
+			c.put("right", Map.of("value_from", "input", "type", "String", "value", "x"));
+		}));
+		assertTrue(judgeText.contains("The left value is empty"), judgeText);
+	}
+
+	/**
+	 * Judge 的拼接文本整串钉住。此前每一句都只被"包含某句"断言过，前缀怎么插、序号怎么排没有测试。源码里：
+	 * [1] 非 default 分支出了错，{@code "No.<序号>Branch configuration error："} 被插在整段最前面，序号从 1 起、
+	 * 按非 default 分支的次序；[2] 条件段里 {@code needSubPrefix} 一旦为真，后面每个条件都会再插一遍前缀，哪怕那个
+	 * 条件自己没有错。这两处是照源码来的，不是可以"修好"的毛病——用户在 admin 里看到的就是这段文字。
+	 * <p>
+	 * 期望值是照着 {@code JudgeExecuteProcessor#checkNodeParam}（:620-717）的算法推出来的，不是照着镜像的输出抄的。
+	 */
+	@Test
+	@SuppressWarnings("unchecked")
+	void judgeComposedTextMatchesAdminByteForByte() {
+		Map<String, Object> graph = AdminSnapshots.load(10018L);
+		List<Map<String, Object>> edges = AdminSnapshots.edges(graph);
+		// [1] 一条出边都没有：非 default 分支的前缀在最前面，后面是默认分支那一句
+		assertEquals(
+				List.of("No.1Branch configuration error：\nThere are one or more conditional branches with no subsequent nodes;\n"
+						+ "[default] The conditional branch does not have a subsequent node;"),
+				AdminNodeChecks.check(AdminSnapshots.deepCopy(AdminSnapshots.node(graph, "Judge_zMrH")), List.of()));
+		// [2] 第一个条件没选算子、第二个条件完全正常：第二个条件前面也被插了一遍前缀
+		Map<String, Object> two = AdminSnapshots.deepCopy(AdminSnapshots.node(graph, "Judge_zMrH"));
+		List<Map<String, Object>> conditions = new ArrayList<>((List<Map<String, Object>>) branch(two, "qZWF").get("conditions"));
+		Map<String, Object> broken = AdminSnapshots.deepCopy(conditions.get(0));
+		broken.put("operator", "");
+		conditions.add(0, broken);
+		branch(two, "qZWF").put("conditions", conditions);
+		assertEquals(List.of("No.2Condition configuration error：\nNo.1Condition configuration error：\nOperator not selected;\n"),
+				AdminNodeChecks.check(two, edges));
+		// [1] 的序号按非 default 分支的次序从 1 起：多加一个既没有出边也没有条件的分支，它是第 2 个
+		Map<String, Object> three = AdminSnapshots.deepCopy(AdminSnapshots.node(graph, "Judge_zMrH"));
+		List<Map<String, Object>> branches = new ArrayList<>((List<Map<String, Object>>) param(three).get("branches"));
+		branches.add(new LinkedHashMap<>(Map.of("id", "other")));
+		param(three).put("branches", branches);
+		assertEquals(
+				List.of("No.2Branch configuration error：\nThere are one or more conditional branches with no subsequent nodes;\n"
+						+ "No conditions selected;\n"),
+				AdminNodeChecks.check(three, edges));
+	}
+
+	/**
 	 * admin 的 {@code checkNodeParam} 在三处会空指针——发布直接失败，而且没有任何文案：VariableHandle 缺
 	 * {@code type}（{@code :250}）、Judge 缺 {@code branches}（{@code :628-629}）、Iterator 整个 {@code node_param}
 	 * 缺失（{@code :1126}）。镜像不抛，但 {@code paramOf} 的文档承诺"缺 {@code node_param} 必报出错误"，而这三处
@@ -225,6 +316,33 @@ class AdminNodeChecksTest {
 				() -> "baseline must be clean: " + nodeId + " " + AdminNodeChecks.check(node, edges));
 		mutation.accept(node);
 		return AdminNodeChecks.check(node, edges);
+	}
+
+	/** 一项 {@code input_params} 条目，值为 {@code null}（只带 key / value_from / type）。 */
+	private static Map<String, Object> nullValued(String key) {
+		Map<String, Object> entry = new LinkedHashMap<>();
+		entry.put("key", key);
+		entry.put("value_from", "input");
+		entry.put("type", "String");
+		return entry;
+	}
+
+	/**
+	 * 流水线内部形状的合成节点，给样例里没有的类型（AppComponent、Output）用：
+	 * {@code {id, type: "custom", data: {type, input_params, output_params, node_param}}}。
+	 */
+	private static Map<String, Object> syntheticNode(String type, List<Map<String, Object>> inputParams,
+			Map<String, Object> nodeParam) {
+		Map<String, Object> data = new LinkedHashMap<>();
+		data.put("type", type);
+		data.put("input_params", new ArrayList<>(inputParams));
+		data.put("output_params", new ArrayList<>());
+		data.put("node_param", new LinkedHashMap<>(nodeParam));
+		Map<String, Object> node = new LinkedHashMap<>();
+		node.put("id", type + "_K3mP");
+		node.put("type", "custom");
+		node.put("data", data);
+		return node;
 	}
 
 	/** 节点的 {@code data} 子树。 */

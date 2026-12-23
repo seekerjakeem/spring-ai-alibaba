@@ -251,7 +251,6 @@ class AdminNormalizersTest {
 		return node;
 	}
 
-
 	/** 裸表达式的字符集那一半同样要钉住：不在 admin 字符集里的带点字符串不算引用（否则 `a b.c` 也会被当引用）。 */
 	@Test
 	void bareDetectionRequiresTheAdminCharsetNotJustADot() {
@@ -259,9 +258,11 @@ class AdminNormalizersTest {
 				param("ok", null, "Start_x.city"), param("num", null, "1.5")));
 		assertTrue(AdminNormalizers.normalizeValueFrom(node));
 		Map<String, String> vf = valueFromByKey(node);
-		assertEquals("input", vf.get("ws")); assertEquals("input", vf.get("semi"));
+		assertEquals("input", vf.get("ws"));
+		assertEquals("input", vf.get("semi"));
 		assertEquals("refer", vf.get("ok")); assertEquals("refer", vf.get("num"));
 	}
+
 	/** 返回的被改动 id 列表按"节点在入参列表里的顺序"排列，而不是按修复次序。 */
 	@Test
 	void changedIdsFollowTheNodeListOrder() {
@@ -269,9 +270,20 @@ class AdminNormalizersTest {
 		// 它的 default 已经在 0 位、模型也已经等于 GLM 夹具，两个修复都没动它 → 断言拿到的是 [Node_a]）
 		Map<String, Object> a = llmWithInputParams(List.of(param("x", null, "${A.b}")));
 		Map<String, Object> b = llmWithInputParams(List.of(param("y", null, "literal")));
-		a.put("id", "Node_a"); b.put("id", "Node_b");
+		a.put("id", "Node_a");
+		b.put("id", "Node_b");
 		List<String> changed = AdminNormalizers.healNodesForPreflight(List.of(b, a), GLM);
 		assertEquals(List.of("Node_b", "Node_a"), changed);
+		// 上面两个节点都被第一个修复改动，所以"按修复轮次收集 id"也能过。下面让排在前的节点只被第三个修复
+		// （模型盖章）改动、排在后的只被第一个修复改动：按轮次收集会得到 [Node_fill, Node_stamp]，与节点顺序不同
+		Map<String, Object> stamped = llmWithInputParams(List.of(param("x", "input", "literal")));
+		Map<String, Object> modelConfig = stampedModelConfig();
+		modelConfig.put("model_id", "old-model");
+		param(stamped).put("model_config", modelConfig);
+		Map<String, Object> filled = llmWithInputParams(List.of(param("y", null, "literal")));
+		stamped.put("id", "Node_stamp");
+		filled.put("id", "Node_fill");
+		assertEquals(List.of("Node_stamp", "Node_fill"),
+				AdminNormalizers.healNodesForPreflight(List.of(stamped, filled), GLM));
 	}
 }
-

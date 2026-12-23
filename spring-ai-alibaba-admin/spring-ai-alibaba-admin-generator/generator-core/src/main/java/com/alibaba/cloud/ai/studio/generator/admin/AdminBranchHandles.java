@@ -294,8 +294,9 @@ public final class AdminBranchHandles {
 
 	@SuppressWarnings("unchecked")
 	private static String typeOf(Map<String, Object> node) {
-		// 没有 data 或 data 里没有 type 的节点在这里按"未知类型"处理：返回空串而不是 null，
-		// 这样下面按类型分派的 switch 里没有任何分支会命中，等同于"什么都不声明"，而不是抛 NPE。
+		// 没有 data 或 data 里没有 type 的节点按"未知类型"处理：返回空串而不是 null。本方法只有一个调用方
+		// nodeType()，它经 fromCode 取类型，而 fromCode 对 null 本来就返回空，所以这道保护在行为上是多余的；
+		// 留着只是不让这里的正确性依赖 fromCode 对 null 的处理。这个类里没有按类型分派的 switch。
 		String type = string(((Map<String, Object>) mapOf(node.get("data"))).get("type"));
 		return type == null ? "" : type;
 	}

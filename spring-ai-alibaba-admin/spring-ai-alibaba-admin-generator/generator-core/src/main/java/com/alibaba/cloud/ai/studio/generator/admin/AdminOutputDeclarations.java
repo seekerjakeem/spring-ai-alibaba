@@ -97,8 +97,9 @@ public final class AdminOutputDeclarations {
 	/**
 	 * LLM 的别名解析：{@code text} / {@code result} / {@code output_text} 映射到 {@code output}。
 	 * <p>
-	 * 目标自身必须可声明：只有 {@code declares(node, "output")} 为真才返回 {@code "output"}。非 LLM 节点一律返回
-	 * {@code null}。
+	 * 只对类型为 {@code LLM} 的节点生效，其它类型一律返回 {@code null}。后面那句 {@code declares(node, "output")}
+	 * 对 LLM 节点恒为真（设计 §9.3 给 LLM 的声明根是常量 {@code LLM_OUTPUTS}），所以它不是一道会被触发的保护，
+	 * 只是把"别名必须落在可声明的根上"这条规则写明在代码里；真正起判定作用、也被测试钉住的是前面的类型判断。
 	 * @param node 内部形状的节点
 	 * @param variable 变量名
 	 * @return 别名对应的真实键；不是 LLM 别名返回 {@code null}

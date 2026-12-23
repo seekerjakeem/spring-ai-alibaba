@@ -110,7 +110,6 @@ class AdminReferenceSyntaxTest {
 		return Map.of("id", id, "data", Map.of("type", "LLM", "prompt_content", text));
 	}
 
-
 	/** 投影形式与同样名字的普通引用是两条不同的引用（运行时前者是 OGNL 投影、后者是属性读取），两者都要留下。 */
 	@Test
 	void projectedAndPlainRefsCoexistAndBothSurviveSorting() {
@@ -133,4 +132,3 @@ class AdminReferenceSyntaxTest {
 		assertTrue(AdminReferenceSyntax.orderedRefs(List.of(Map.of("id", "n"))).isEmpty());
 	}
 }
-

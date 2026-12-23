@@ -86,7 +86,6 @@ class AdminBranchHandlesTest {
 		return (Map<String, Object>) node.get("data");
 	}
 
-
 	/** 没有 data / 没有 data.type 的节点同样按"未知类型"处理：声明键为空，不抛 NPE。 */
 	@Test
 	void nodesWithoutDataTypeDeclareNoKeysInsteadOfThrowing() {
@@ -104,9 +103,13 @@ void ambiguousAliasNamesAreDroppedNotGuessed() {
 		data(clf).put("node_param", new java.util.LinkedHashMap<>(Map.of(
 				"conditions", List.of(new java.util.LinkedHashMap<>(Map.of("id", "X", "subject", "fail"))),
 				"try_catch_config", new java.util.LinkedHashMap<>(Map.of("strategy", "failBranch")))));
-		Map<String, String> aliases = AdminBranchHandles.nameAliases(clf, List.of("X", "fail"));
+		// 声明的键用 declaredKeys 算出来，不手写：这样"真实流水线里这两个键确实同时存在"也被钉住
+		List<String> declared = AdminBranchHandles.declaredKeys(clf);
+		assertEquals(List.of("X", "fail"), declared);
+		Map<String, String> aliases = AdminBranchHandles.nameAliases(clf, declared);
 		assertNull(aliases.get("fail"), "fail 同时指向条件 id 与失败分支键，必须丢弃");
 	}
+
 	/** 分类器的两个条件名规范化后相同 → 该名字的所有别名都要丢弃。 */
 	@Test
 	void collidingClassifierSubjectsAreDropped() {
@@ -117,4 +120,3 @@ void ambiguousAliasNamesAreDroppedNotGuessed() {
 		assertTrue(AdminBranchHandles.nameAliases(clf, List.of("A", "B")).isEmpty());
 	}
 }
-

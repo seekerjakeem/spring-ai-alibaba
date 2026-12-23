@@ -96,7 +96,6 @@ class AdminOutputDeclarationsTest {
 		assertNull(AdminOutputDeclarations.soleDeclaredVariable(node(10005L, "Script_Ylz6")));
 		assertNull(AdminOutputDeclarations.soleDeclaredVariable(node(10027L, "ParameterExtractor_PDbI")));
 		assertNull(AdminOutputDeclarations.soleDeclaredVariable(node(10018L, "Judge_zMrH")));
-		assertNull(AdminOutputDeclarations.aliasedOutput(node(10005L, "Script_Ylz6"), "text"));
 	}
 
 	private static boolean d(Map<String, Object> node, String variable) {
@@ -145,7 +144,6 @@ class AdminOutputDeclarationsTest {
 		}
 	}
 
-
 	/** 没有 data、或 data 里没有 type 的节点：什么都不声明，而不是抛 NPE（内部形状之外也要稳）。 */
 	@Test
 	void nodesWithoutDataTypeDeclareNothingInsteadOfThrowing() {
@@ -153,12 +151,15 @@ class AdminOutputDeclarationsTest {
 		assertFalse(AdminOutputDeclarations.declares(Map.of("id", "x", "data", Map.of()), "x"));
 		assertNull(AdminOutputDeclarations.soleDeclaredVariable(Map.of("id", "x")));
 	}
-	/** 别名解析要求目标自身可声明：LLM 之外的类型拿不到 "output"（这条钉住那道 guard，别只测 LLM）。 */
+
+	/**
+	 * 别名解析只对 LLM 生效。这一条钉住的是 {@code aliasedOutput} 里的<b>类型判断</b>：去掉它时下面 Script 那一行会
+	 * 返回 {@code "output"} 而失败（只测 LLM 的话，去掉类型判断的实现也能过全部断言）。Judge 是另一个不声明任何输出的
+	 * 类型。至于后面那句 {@code declares(node, "output")}：LLM 的声明根是常量，对 LLM 节点恒为真，没有测试能钉住它。
+	 */
 	@Test
-	void aliasesOnlyResolveWhenTheTargetIsDeclarable() {
+	void aliasesOnlyResolveForLlmNodes() {
 		assertNull(AdminOutputDeclarations.aliasedOutput(node(10005L, "Script_Ylz6"), "text"));
 		assertNull(AdminOutputDeclarations.aliasedOutput(node(10018L, "Judge_zMrH"), "result"));
-		assertNull(AdminOutputDeclarations.aliasedOutput(node(10020L, "LLM_9V8G"), "nope"));
 	}
 }
-

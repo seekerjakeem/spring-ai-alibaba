@@ -274,9 +274,10 @@ public final class AdminNodeChecks {
 	 * {@code JudgeExecuteProcessor#checkNodeParam}（:620-717）：基类输入检查 + 一段拼接文本。
 	 * <p>
 	 * 出边匹配用最终 handle：{@code source + "_" + 分支 id} 与 {@code source + "_default"}。源码那段拼接逻辑里
-	 * 有三处需要照抄而不是"修好"：[1] 非 default 分支一旦缺出边/缺条件就给自己加 {@code "No.<i>Branch
-	 * configuration error："} 前缀；[2] 条件段里 {@code needSubPrefix} 一旦为真，后续每个条件都会被
-	 * {@code insert(0, ...)} 再插一遍前缀；[3] 右值那一处判的其实是 {@code left.getValue() == null}。
+	 * 有三处要照源码来：[1] 非 default 分支一旦缺出边/缺条件就给自己加 {@code "No.<i>Branch configuration error："}
+	 * 前缀；[2] 条件段里 {@code needSubPrefix} 一旦为真，后续每个条件都会被 {@code insert(0, ...)} 再插一遍前缀；
+	 * [3] 右值那一处源码判的其实是 {@code left.getValue() == null}（源码自身的疏忽）——这一处本镜像保留判定实质、
+	 * 并补上源码缺的 {@code left == null} 保护（见类注释），不是把崩溃也照抄。
 	 * @param nodeId 节点 id
 	 * @param node 内部形状节点
 	 * @param edges 整张图的边

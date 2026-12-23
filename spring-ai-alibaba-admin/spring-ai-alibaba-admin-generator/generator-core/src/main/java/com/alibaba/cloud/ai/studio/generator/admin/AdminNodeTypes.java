@@ -39,7 +39,7 @@ import java.util.Optional;
  * 该表由计划 3·任务 1 的 Interfaces 与设计文档 §9.1 的角色表共同定义。{@link #plannerVocabulary()} 的<b>成员</b>是
  * 设计文档 §9.1 的 18 个；它的<b>顺序</b>取自计划那段 Interfaces 的清单，<b>不是</b> §9.1 的书写顺序（实测 §9.1 把
  * {@code VariableHandle} 排在 {@code VariableAssign} 之前、把 {@code Input}/{@code Output}/{@code End} 排在最后，
- * 与这里的顺序不同）——本节第一段那句"设计文档只给集合、不给序列"同样适用于它，所以顺序按本模块自己的顺序冻结。
+ * 与这里的顺序不同）。顺序以本枚举的声明顺序为准，并由 {@code AdminNodeTypesTest} 对 {@link #plannerVocabulary()} 的断言冻结。
  *
  * @see admin NodeTypeEnum（spring-ai-alibaba-admin-server-runtime/.../domain/workflow/NodeTypeEnum.java）
  * @see docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md §9.1
