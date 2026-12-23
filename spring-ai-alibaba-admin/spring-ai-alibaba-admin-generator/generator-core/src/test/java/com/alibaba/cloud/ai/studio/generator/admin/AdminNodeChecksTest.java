@@ -126,6 +126,44 @@ class AdminNodeChecksTest {
 		assertTrue(text.contains("[default] The conditional branch does not have a subsequent node;"), text);
 	}
 
+	/**
+	 * admin 的 {@code checkNodeParam} 在三处会空指针——发布直接失败，而且没有任何文案：VariableHandle 缺
+	 * {@code type}（{@code :250}）、Judge 缺 {@code branches}（{@code :628-629}）、Iterator 整个 {@code node_param}
+	 * 缺失（{@code :1127}）。镜像不抛，但 {@code paramOf} 的文档承诺"缺 {@code node_param} 必报出错误"，而这三处
+	 * 按各自的规则一条都不会报，所以必须显式补一条（文案是镜像自拟的，admin 没有）。
+	 * <p>
+	 * 任务 10 的审查者发现了第一处，另外两处是顺着同一条承诺把十类处理器逐个读一遍扫出来的。每条都同时钉住
+	 * "不崩的边界"，防止补过了头、变得比 admin 更严。
+	 */
+	@Test
+	void nodesThatCrashAdminsCheckAreRejectedInsteadOfPassed() {
+		// VariableHandle：三个 else if 在 type 缺失时一条都不命中；整个 node_param 缺失同理
+		assertEquals(List.of("[type] is missing"),
+				checkAfter(10014L, "VariableHandle_SIIq", node -> param(node).remove("type")));
+		assertEquals(List.of("[type] is missing"),
+				checkAfter(10014L, "VariableHandle_SIIq", node -> data(node).remove("node_param")));
+		// 边界：admin 判的是 type == null（"".equals(...) 不抛），空串它不拦，镜像也不拦
+		rejects(10014L, "VariableHandle_SIIq", node -> param(node).put("type", ""), null);
+		// Judge：两段循环都以 branches 为准；整个 node_param 缺失同理
+		assertEquals(List.of("[branches] is missing"),
+				checkAfter(10018L, "Judge_zMrH", node -> param(node).remove("branches")));
+		assertEquals(List.of("[branches] is missing"),
+				checkAfter(10018L, "Judge_zMrH", node -> data(node).remove("node_param")));
+		// 边界：空数组不抛也不拦（非 default 列表为空、也找不到 default 分支），镜像同样放行
+		rejects(10018L, "Judge_zMrH", node -> param(node).put("branches", List.of()), null);
+		// Iterator：node_param 缺失但输入齐全时，唯一可报的规则（byArray 且输入为空）不会报
+		assertEquals(List.of("[nodeParam] is null"),
+				checkAfter(10021L, "Iterator_NTHb", node -> data(node).remove("node_param")));
+		// 边界：已经报出 admin 那句时不叠加
+		assertEquals(List.of("input_params is required"), checkAfter(10021L, "Iterator_NTHb", node -> {
+			data(node).remove("node_param");
+			data(node).put("input_params", List.of());
+		}));
+		// 实测（用 admin 自己的 JsonUtils 与 NodeParam 类）：iterator_type 显式为 null 时 Jackson 仍保留字段默认值
+		// byArray，admin 不崩；镜像把非字符串一律按 byArray 处理，与此一致
+		rejects(10021L, "Iterator_NTHb", node -> param(node).put("iterator_type", null), null);
+	}
+
 	@Test
 	void inputStartAndMarkersOnlyHaveTheBaseCheck() {
 		for (long versionId : AdminSnapshots.COMPLETE) {
@@ -159,13 +197,7 @@ class AdminNodeChecksTest {
 	 */
 	private static void rejects(long versionId, String nodeId, Consumer<Map<String, Object>> mutation,
 			String expectedFragment) {
-		Map<String, Object> graph = AdminSnapshots.load(versionId);
-		List<Map<String, Object>> edges = AdminSnapshots.edges(graph);
-		Map<String, Object> node = AdminSnapshots.deepCopy(AdminSnapshots.node(graph, nodeId));
-		assertTrue(AdminNodeChecks.check(node, edges).isEmpty(),
-				() -> "baseline must be clean: " + nodeId + " " + AdminNodeChecks.check(node, edges));
-		mutation.accept(node);
-		List<String> errors = AdminNodeChecks.check(node, edges);
+		List<String> errors = checkAfter(versionId, nodeId, mutation);
 		if (expectedFragment == null) {
 			assertTrue(errors.isEmpty(), () -> nodeId + " should stay valid but got: " + errors);
 		}
@@ -173,6 +205,25 @@ class AdminNodeChecksTest {
 			assertTrue(String.join("\n", errors).contains(expectedFragment),
 					() -> nodeId + " expected [" + expectedFragment + "] in " + errors);
 		}
+	}
+
+	/**
+	 * 加载样例 → 深拷贝目标节点 → 断言改动前基线本就通过 → 执行改动 → 返回镜像的<b>完整</b>错误列表。
+	 * <p>
+	 * 给需要断言精确列表（而不只是"包含某句"）的用例用；{@link #rejects} 也是经它取结果的。
+	 * @param versionId 样例版本号
+	 * @param nodeId 目标节点 id
+	 * @param mutation 对节点副本的改动
+	 * @return 改动后 {@code AdminNodeChecks.check} 的错误列表
+	 */
+	private static List<String> checkAfter(long versionId, String nodeId, Consumer<Map<String, Object>> mutation) {
+		Map<String, Object> graph = AdminSnapshots.load(versionId);
+		List<Map<String, Object>> edges = AdminSnapshots.edges(graph);
+		Map<String, Object> node = AdminSnapshots.deepCopy(AdminSnapshots.node(graph, nodeId));
+		assertTrue(AdminNodeChecks.check(node, edges).isEmpty(),
+				() -> "baseline must be clean: " + nodeId + " " + AdminNodeChecks.check(node, edges));
+		mutation.accept(node);
+		return AdminNodeChecks.check(node, edges);
 	}
 
 	/** 节点的 {@code data} 子树。 */
@@ -220,4 +271,22 @@ class AdminNodeChecksTest {
 		return (Map<String, Object>) data(node).get("node_param");
 	}
 
+	/**
+	 * MCP 的 NodeParam 没声明 retry_config / try_catch_config，但运行时按原始 Map 读它们且支持集含 MCP
+	 * （AbstractExecuteProcessor:247、:312；CommonConfig:96-103）。生成器给 MCP 节点配重试或 failBranch
+	 * 是合法的，镜像不能把它们当未知键。样例里的 MCP 节点不带这两键，所以样例扫描盖不到。
+	 */
+	@Test
+	void mcpAcceptsTheRetryAndTryCatchKeysTheRuntimeHonours() {
+		Map<String, Object> nodeParam = new java.util.LinkedHashMap<>();
+		nodeParam.put("server_code", "s");
+		nodeParam.put("server_name", "n");
+		nodeParam.put("tool_name", "t");
+		nodeParam.put("retry_config", Map.of("retry_enabled", false));
+		nodeParam.put("try_catch_config", Map.of("strategy", "failBranch"));
+		assertTrue(AdminNodeChecks.unknownNodeParamKeys("MCP", nodeParam).isEmpty());
+		nodeParam.put("not_a_real_key", 1);
+		assertEquals(List.of("not_a_real_key"), AdminNodeChecks.unknownNodeParamKeys("MCP", nodeParam));
+	}
 }
+

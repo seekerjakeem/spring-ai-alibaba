@@ -59,18 +59,24 @@ import java.util.Set;
  * {@code source + "_default"}。源码里 {@code right} 那一处判的是 {@code left.getValue() == null}（源码自身的
  * 疏忽）。本镜像<b>保留这处判定的实质</b>（判的仍是 {@code left} 的 value，不是 {@code right} 的），
  * 但<b>补上源码缺的 {@code left == null} 保护</b>——与全局约束"源码里的空指针隐患在镜像里做空值保护"一致；
- * 所以这里是"保留判定实质 + 补空值保护"，不是连崩溃一起照抄；</li>
+ * 所以这里是"保留判定实质 + 补空值保护"，不是连崩溃一起照抄。另外 {@code branches} 缺失（含整个
+ * {@code node_param} 缺失）时 admin 在 {@code :628-629} 空指针、没有任何文案，本镜像报<b>自拟</b>的
+ * {@code [branches] is missing}；{@code branches} 为空数组时 admin 既不抛也不拦，镜像同样放行；</li>
  * <li>{@code ClassifierExecuteProcessor}（:538-575）——基类输入检查 + {@code [modelConfig] is missing} +
  * 一段拼接文本（{@code [conditions] is missing;} 或 {@code [conditions.<下标>.subject] is missing;}，
  * 长度与下标<b>从 0 起</b>，{@code id == "default"} 的那条跳过）；</li>
  * <li>{@code IteratorExecuteProcessor}（:1117-1139）——基类输入检查 + {@code byArray} 且 {@code input_params}
  * 为空 → {@code input_params is required}；{@code byCount} 且 {@code count_limit} 缺失 →
- * {@code count_limit is required}；</li>
+ * {@code count_limit is required}。整个 {@code node_param} 缺失时 admin 在 {@code :1127} 空指针；镜像先按缺省的
+ * {@code byArray} 判定，若因此一条都没报（输入齐全时就是这样）则补 admin 在 Output / End 上的原句
+ * {@code [nodeParam] is null}；</li>
  * <li>{@code ParallelExecuteProcessor}（:581-589）——只有基类输入检查；</li>
  * <li>{@code VariableHandleExecuteProcessor}（:247-265）——{@code type} 为 {@code template} 且
  * {@code template_content} 空白 → {@code Text content is empty}；{@code json} 且 {@code json_params} 空 →
  * {@code No variables added}；{@code group} 且 {@code groups} 空 → {@code Group content is empty}。
- * 三者是互斥的 {@code else if} 链；<b>不调</b> {@code checkInputParams}；</li>
+ * 三者是互斥的 {@code else if} 链，所以 {@code type} 缺失（含整个 {@code node_param} 缺失）时一条都不命中，
+ * 而 admin 那时在 {@code :250} 空指针、没有任何文案——镜像报<b>自拟</b>的 {@code [type] is missing}；
+ * <b>不调</b> {@code checkInputParams}；</li>
  * <li>{@code VariableAssignExecuteProcessor}（:164-181）——{@code inputs} 空 → {@code No variables added}；
  * 每项 {@code left.value} 为空 → {@code [<left.key>] is empty}（文案里是左值的 key）。源码在 {@code left} 为
  * {@code null} 时仍调 {@code left.getValue()}，本镜像做空值保护；<b>不调</b> {@code checkInputParams}；</li>
@@ -93,7 +99,9 @@ import java.util.Set;
  * {@link #NODE_PARAM_KEYS} 是另一件事：admin 反序列化 {@code node_param} 时
  * {@code DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES} 是关的，所以<b>不认识的键会被静默忽略</b>
  * （等于用户的配置丢了）。生成器必须自己拦：{@link #unknownNodeParamKeys(String, Map)} 报出不在表内的顶层键。
- * 表按类型列出各处理器 {@code NodeParam} 类的 {@code @JsonProperty} 与数据库样例的交集；两级容器
+ * 表按类型列出各处理器 {@code NodeParam} 类的 {@code @JsonProperty} 与数据库样例的并集，外加 {@code MCP} 上的
+ * {@code retry_config} / {@code try_catch_config}（它的 {@code NodeParam} 没声明这两个键，是基类按原始 Map 读的，
+ * 见 {@code buildNodeParamKeys} 内的注释）；两级容器
  * （{@link AdminNodeTypes#ITERATOR} / {@link AdminNodeTypes#PARALLEL}）保留 {@code block}，因为 admin 的原始
  * 形状确实有它（流水线形状在解析时已把 {@code block} 展开并删掉，两种形状都按表来）。
  *
@@ -209,7 +217,11 @@ public final class AdminNodeChecks {
 				"timeout", "try_catch_config", "url"));
 		keys.put("Plugin",
 				Set.of("plugin_id", "plugin_name", "retry_config", "tool_id", "tool_name", "try_catch_config"));
-		keys.put("MCP", Set.of("server_code", "server_name", "tool_name"));
+		// MCP 的 NodeParam 只声明三个身份字段，但运行时按"原始 node_param Map"读取 retry_config 与
+		// try_catch_config（AbstractExecuteProcessor:247、:312），且两个支持集都含 MCP
+		// （CommonConfig.retrySupportNodeTypeSet / tryCatchSupportNodeTypeSet）。所以这两个键在 MCP 上
+		// 是真实生效的，不能当未知键报出来；样例里的 MCP 节点只带三个身份字段，扫描发现不了这条。
+		keys.put("MCP", Set.of("server_code", "server_name", "tool_name", "retry_config", "try_catch_config"));
 		keys.put("ParameterExtractor", Set.of("extract_params", "instruction", "model_config", "short_memory"));
 		keys.put("AppComponent", Set.of("code", "output_type", "short_memory", "stream_switch", "type"));
 		keys.put("Output", Set.of("output", "stream_switch"));
@@ -274,6 +286,13 @@ public final class AdminNodeChecks {
 			List<String> errors) {
 		checkBaseInput(node, errors);
 		Map<String, Object> nodeParam = paramOf(node);
+		// admin 在 :628-629 无条件调 config.getBranches().stream()：branches 缺失（或 node_param 整个缺失）即空指针，
+		// 没有文案可抄；下面两段循环都以 branches 为准，缺失时一条都不会报，所以必须在这里补一条。
+		// 空数组不算缺失：admin 对空数组既不抛也不拦，镜像同样放行
+		if (nodeParam.get("branches") == null) {
+			errors.add("[branches] is missing");
+			return;
+		}
 		List<Map<String, Object>> branches = asList(nodeParam.get("branches"));
 
 		List<Map<String, Object>> notDefault = new ArrayList<>();
@@ -381,8 +400,10 @@ public final class AdminNodeChecks {
 	/** {@code IteratorExecuteProcessor#checkNodeParam}（:1117-1139）：基类输入检查 + iterator_type 的两种必填。 */
 	private static void checkIterator(Map<String, Object> node, List<String> errors) {
 		checkBaseInput(node, errors);
+		int before = errors.size();
 		Map<String, Object> nodeParam = paramOf(node);
-		// NodeParam.iteratorType 的 Jackson 默认值是 byArray，缺键就按 byArray 处理（与 admin 一致）
+		// NodeParam.iteratorType 的 Jackson 默认值是 byArray，缺键就按 byArray 处理（与 admin 一致；键显式为 null
+		// 时用 admin 自己的 JsonUtils 实测也落到 byArray）
 		String iteratorType = asString(nodeParam.get("iterator_type"));
 		if (iteratorType == null) {
 			iteratorType = "byArray";
@@ -395,12 +416,27 @@ public final class AdminNodeChecks {
 		else if ("byCount".equals(iteratorType) && nodeParam.get("count_limit") == null) {
 			errors.add("count_limit is required");
 		}
+		// admin 在 :1127 无条件调 nodeParam.getIteratorType()：node_param 整个缺失即空指针。上面两条规则只有 byArray
+		// 且输入为空才会报，输入齐全时一条不报——补 admin 在 Output / End 上的原句，不让它放行；已报出时不叠加
+		if (errors.size() == before && nodeParamIsNull(node)) {
+			errors.add("[nodeParam] is null");
+		}
 	}
 
-	/** {@code VariableHandleExecuteProcessor#checkNodeParam}（:247-265）：三者互斥的 else if 链；不调输入检查。 */
+	/**
+	 * {@code VariableHandleExecuteProcessor#checkNodeParam}（:247-265）：三者互斥的 else if 链；不调输入检查。
+	 * <p>
+	 * admin 在 {@code :250} 无条件调 {@code nodeParam.getType().equals(...)}：{@code type} 缺失（或整个
+	 * {@code node_param} 缺失）即空指针，没有文案可抄。三个分支又是 else if 链，{@code type} 缺失时一条都不命中，
+	 * 不补这条就会放行一个 admin 发布不了的节点。
+	 */
 	private static void checkVariableHandle(Map<String, Object> node, List<String> errors) {
 		Map<String, Object> nodeParam = paramOf(node);
 		String type = asString(nodeParam.get("type"));
+		if (type == null) {
+			errors.add("[type] is missing");
+			return;
+		}
 		if ("template".equals(type) && isBlank(asString(nodeParam.get("template_content")))) {
 			errors.add("Text content is empty");
 		}
@@ -539,7 +575,9 @@ public final class AdminNodeChecks {
 	 * {@code VariableHandle} / {@code VariableAssign} / {@code API} / {@code LLM} / {@code Retrieval} /
 	 * {@code Script} / {@code ParameterExtractor} 的处理器都无条件解引用自己的 {@code NodeParam}，admin 在
 	 * {@code node_param} 缺失时会抛 {@code NullPointerException}（发布直接失败）；镜像不模拟这次崩溃，而是把缺失
-	 * 当成"空配置"继续按同一套规则判定（这些类型本来也会因此报出各自的必填错误）。{@code Output} / {@code End}
+	 * 当成"空配置"继续按同一套规则判定，因此这十类都会报出错误：多数是各自的必填错误，{@code Judge} /
+ * {@code Iterator} / {@code VariableHandle} 的规则在缺失时本来一条都不报，由各自方法里显式补一条（见类注释）。
+ * {@code Output} / {@code End}
 	 * 不适用这条：它们的处理器<b>显式</b>判 {@code nodeParam == null} 并报 {@code [nodeParam] is null}，
 	 * 所以那两个类型仍用 {@link #nodeParamIsNull(Map)} 区分。
 	 * @param node 内部形状节点
