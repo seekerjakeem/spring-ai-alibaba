@@ -865,8 +865,8 @@ Expected: 新用例失败（`IllegalArgumentException`：类型尚无片段）�
 规则正文必须覆盖：
 - **Judge**：`branches` 必须含 `{"id": "default", "label": "Default Condition"}`；非 default 分支的 `id` 必须取计划里该节点出边的 `source_handle`（HANDLE CONTRACT）；17 个算子全集及各自适用的左值 `type`（核对文档 §5"Judge 算子"）；`logic` 为 `and` / `or`；左值 `left` 用 `value_from: "refer"`。
 - **Classifier**：`conditions[0]` 必须是 `{"id": "default", "subject": ""}`；其余 `id` 取计划的 `source_handle`；`subject` 非空且写清类别含义；`model_config` 照抄；输出键 `subject`、`thought`；输入键固定 `input`。
-- **Iterator**：`input_params` 是数组来源（`byArray`）；子节点用 `${容器id.键}` 取当前项、`${容器id.index}` 取轮次；容器输出用 `${子节点id.[键]}` 收集；`node_param` 里不要写 `block`（由运行器装配）。
-- **Parallel**：同样是数组来源与 `${容器id.键}`；`concurrent_size` 取 1–10。
+- **Iterator**：`input_params` 是数组来源（`byArray`）；子节点用 `${容器id.键}` 取当前项、`${容器id.index}` 取轮次；容器输出用 `${子节点id.[键]}` 收集；`node_param` 里不要写 `block`（由运行器装配）；**`count_limit` 的实际上限是 500**（`IteratorExecuteProcessor.MAX_ITERATION_LIMIT = 500`，超出会被静默钳制到上限），规则里要写明"keep it within 500"。
+- **Parallel**：同样是数组来源与 `${容器id.键}`；`concurrent_size` 取 1–10；**`batch_size` 的实际上限是 200**（`ParallelExecuteProcessor.MAX_BATCH_SIZE = 200`，超出静默钳制），规则里要写明 "keep it within 200"。
 
 - [ ] **Step 4: 运行测试确认通过**
 
