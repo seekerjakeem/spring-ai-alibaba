@@ -672,9 +672,12 @@ public final class AdminNodeSnippets {
 				  "json" builds a JSON object from json_params and its output keys are those json_params keys;
 				  "group" picks one value per group and its output keys are the groups group_name values.
 				- template_content is a text template that interpolates other nodes with ${node_id.key}.
-				- Set node_param.group_strategy to "firstNotNull" or "lastNotNull": firstNotNull takes the first group \
-				with any value, lastNotNull the last — only meaningful in group mode.
-				- Keep input_params empty unless the mode needs a source; the processor checks no inputs of its own.
+				- json_params entries are {key, value_from, type, value}; groups entries are {group_id, group_name, \
+				output_type, variables: [{id, value_from, type, value}]}.
+				- Set node_param.group_strategy to "firstNotNull" or "lastNotNull" (only meaningful in group mode). \
+				The strategy acts within each group, across that group's variables: firstNotNull takes the first \
+				non-null variable, lastNotNull the last non-null one. Every group always yields its own group_name key.
+				- Keep input_params empty: no mode reads them.
 
 				""" + commonRules();
 	}
@@ -687,7 +690,7 @@ public final class AdminNodeSnippets {
 		return """
 				- node_param.inputs is a list of assignments; each entry is left, right (and an id). left is the \
 				assignment target, right the new value.
-				- The target is usually a conversation variable: node_param.left.value is ${conversation.<key>}. The \
+				- The target is usually a conversation variable: node_param.inputs[i].left.value is ${conversation.<key>}. The \
 				key you write must be declared in the plan's conversation_variables.
 				- Spell value_from on both left and right: "refer" for another node's output \
 				${node_id.key} or ${conversation.<key>}, "input" for a literal you supply, "clear" to reset.
@@ -704,7 +707,7 @@ public final class AdminNodeSnippets {
 				- node_param.extract_params declares the parameters to pull out: each entry has key, type, desc and \
 				required.
 				- The output keys are exactly those extract_params keys plus the two bookkeeping keys _is_completed \
-				and _reason; reference a parsed value as ${node_id.<key>} and the whole object via ext.
+				and _reason; reference a parsed value as ${node_id.<key>}. There is no other output key.
 				- model_config must copy the selected model from the prompt: keep model_id and provider exactly as \
 				given, with mode "chat" and vision_config {enable: false, params: []}.
 
@@ -732,12 +735,13 @@ public final class AdminNodeSnippets {
 		return """
 				- node_param.method must be one of get, post, put, delete, patch (matched case-insensitively; write \
 				lowercase). Anything else, e.g. HEAD, is rejected by the publisher.
-				- node_param.authorization.auth_type is NoAuth, ApiKeyAuth or BearerAuth.
+				- node_param.authorization.auth_type is NoAuth, ApiKeyAuth or BearerAuth; with ApiKeyAuth or BearerAuth also \
+				fill authorization.auth_config, otherwise the node fails at run time.
 				- node_param.url must not be a placeholder such as https://example.com or <your-domain>: replace any \
 				placeholder with a reference to a Start variable, e.g. ${Start_a1b2.endpoint}.
 				- output_type is json or primitive: with json declare the response keys in output_params; with \
 				primitive the only output key is output.
-				- Every params / headers entry with a value must not be null.
+				- Every params / headers entry must carry a non-null value.
 
 				""" + commonRules();
 	}
@@ -764,7 +768,9 @@ public final class AdminNodeSnippets {
 				is "json" or "text".
 				- node_param.short_memory is {enabled: false} unless a multi-turn conversation is really needed; \
 				node_param.stream_switch is false.
-				- Declare the keys the component returns in output_params and reference them as ${node_id.<key>}.
+				- Output depends on type: basic always returns the single key output; workflow with output_type json \
+				returns the component's own result keys (plus a non-referenceable outputStream); workflow with \
+				output_type text returns output. Declare those keys in output_params and reference them as ${node_id.<key>}.
 				- This node checks only the base input rule.
 
 				""" + commonRules();
@@ -778,7 +784,8 @@ public final class AdminNodeSnippets {
 				- output_params declares the fields to collect from the user, each with key, type and desc.
 				- Use it only when the user explicitly asks for mid-run information gathering; otherwise do not add one.
 				- Leave node_param as an empty object: Input takes no node_param keys.
-				- This node checks only the base input rule.
+				- This node has no publish rule of its own; if the user does not answer within the run's input timeout, \
+				the node fails.
 
 				""" + commonRules();
 	}

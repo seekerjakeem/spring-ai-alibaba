@@ -336,4 +336,30 @@ class AdminNodeSnippetsTest {
 		return names;
 	}
 
+
+	/**
+	 * 任务 10 审查发现的两句与 admin 源码相悖的规则（"整个对象经 ext 引用"、"firstNotNull 取第一个有值的分组"）
+	 * 以及随之改正的几处措辞。按源码钉住，不让它们退回原来的说法。
+	 */
+	@Test
+	void rulesCorrectedAgainstTheProcessorSourceStayCorrected() {
+		String vh = AdminNodeSnippets.rules("VariableHandle");
+		assertTrue(vh.contains("within each group, across that group's variables"), vh);
+		assertTrue(vh.contains("first non-null variable"), vh);
+		assertFalse(vh.contains("first group"), vh);
+		assertTrue(vh.contains("groups entries are {group_id, group_name, output_type"), vh);
+		String pe = AdminNodeSnippets.rules("ParameterExtractor");
+		assertFalse(pe.contains("via ext"), pe);
+		assertTrue(pe.contains("There is no other output key"), pe);
+		String va = AdminNodeSnippets.rules("VariableAssign");
+		assertTrue(va.contains("node_param.inputs[i].left.value"), va);
+		String api = AdminNodeSnippets.rules("API");
+		assertTrue(api.contains("fill authorization.auth_config"), api);
+		assertTrue(api.contains("must carry a non-null value"), api);
+		String ac = AdminNodeSnippets.rules("AppComponent");
+		assertTrue(ac.contains("basic always returns the single key output"), ac);
+		assertTrue(ac.contains("outputStream"), ac);
+		assertTrue(AdminNodeSnippets.rules("Input").contains("input timeout"));
+	}
 }
+
