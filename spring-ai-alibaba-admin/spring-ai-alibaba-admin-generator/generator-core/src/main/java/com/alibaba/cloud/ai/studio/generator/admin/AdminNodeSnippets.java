@@ -38,9 +38,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * 一律写成 {@code null}，{@code $i18n} 的 {@code desc} 写成空串。
  *
  * <p>
- * 任务 8 覆盖 6 个基础与输出类类型，任务 9 追加 4 个控制流类型（Judge / Classifier / Iterator / Parallel）；
- * 任务 10 尚未覆盖的类型，{@link #exampleConfig(String)} / {@link #rules(String)} <b>一律抛
- * {@link IllegalArgumentException}</b>，两张表按"可继续加行"的结构留好：{@link #EXAMPLES} 与 {@link #RULES} 各加一行即可。
+ * 任务 8 覆盖 6 个基础与输出类类型，任务 9 追加 4 个控制流类型（Judge / Classifier / Iterator / Parallel），
+ * 任务 10 补齐最后 8 个数据与工具类类型（VariableHandle / VariableAssign / ParameterExtractor / MCP / API /
+ * Plugin / AppComponent / Input）。至此 {@link AdminNodeTypes#plannerVocabulary()} 的 18 个可选类型<b>全部有
+ * 示例与规则</b>；其余类型（{@code AppCustom} / {@code AgentGroup} 两个未收的码，以及
+ * {@code IteratorStart} / {@code IteratorEnd} / {@code ParallelStart} / {@code ParallelEnd} 四个由生成器拥有的
+ * 容器标记）{@link #exampleConfig(String)} / {@link #rules(String)} <b>一律抛
+ * {@link IllegalArgumentException}</b>，两张表仍按"可继续加行"的结构留好：{@link #EXAMPLES} 与 {@link #RULES} 各加一行即可。
  *
  * <p>
  * 逐类型依据：
@@ -87,6 +91,36 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * <li><b>Parallel</b> —— {@code Parallel/schema.tsx}（{@code node_param: {batch_size: 100, concurrent_size: 5,
  * error_strategy: "terminated"}}）；样例 {@code 10025.json}（{@code input_params.city}、{@code output_params.out1/out2}）；
  * {@code ParallelExecuteProcessor} 只做基类输入检查，故 {@code input_params} 只要非空且各项带 {@code value_from} 即可。</li>
+ * </ul>
+ *
+ * <p>
+ * 任务 10 追加的八个数据与工具类类型（前六类有数据库样例，{@code AppComponent} 与 {@code Input} <b>28 份样例里一次都没出现</b>，
+ * 形状只能按前端默认值 + 处理器源码拼出，见下）：
+ * <ul>
+ * <li><b>VariableHandle</b> —— 样例 {@code 10014.json#VariableHandle_SIIq}；示例取 {@code template} 模式
+ * （{@code template_content} 非空即过 {@code checkVariableHandle}），输出键固定 {@code output}；另两种模式与
+ * {@code group_strategy}（{@code firstNotNull} / {@code lastNotNull}）写进规则；</li>
+ * <li><b>VariableAssign</b> —— 样例 {@code 10016.json#VariableAssign_HM3r}；{@code inputs[0]} 的 {@code left} 用
+ * {@code value} 形式（不带 {@code key}），值是 {@code ${conversation.var1}}，故 {@code left.value} 非空即过
+ * {@code checkVariableAssign}；输出留空（该类不产出可引用输出）；</li>
+ * <li><b>ParameterExtractor</b> —— 样例 {@code 10027.json#ParameterExtractor_PDbI}；输入键固定 {@code input}，
+ * {@code model_config} 照抄占位三元组、{@code instruction} 非空，输出键 = {@code extract_params} 的 key 加
+ * {@code _is_completed} / {@code _reason}；{@code extract_params} 项不含 {@code value_from}（它是输出项形状）；</li>
+ * <li><b>MCP</b> —— 样例 {@code 10007.json#MCP_TnJt}；{@code node_param} 三项身份字段只能取自提示里的选中工具，
+ * {@code input_params} 的键是工具参数名，输出键固定 {@code output}；只有基类输入检查；</li>
+ * <li><b>API</b> —— 样例 {@code 10015.json#API_DQrL}（{@code method=get}、{@code auth_type=NoAuth}、
+ * {@code output_type=json}；样例填了真实 URL，而计划 §1 对 10015 的描述说"没有 {@code url}"——实测该样例的
+ * {@code node_param} 确实带 {@code url}，此处以样例为准）；示例把 URL 换成 start 变量引用，以满足"占位 URL 必须改成
+ * 引用"的规则；{@code method} 必须是小写的五个方法之一；</li>
+ * <li><b>Plugin</b> —— 样例 {@code 10011.json#Plugin_VgX0}；身份四字段 + 两个配置块，{@code input_params} 的键是工具参数名，
+ * 输出键取自工具声明；只有基类输入检查；</li>
+ * <li><b>AppComponent</b>（<b>无样例佐证</b>）—— 形状按前端 {@code AppComponent/schema.tsx} 的 {@code defaultParams}
+ * （{@code code} / {@code type} / {@code output_type} / {@code stream_switch} / {@code short_memory}）与处理器
+ * {@code AppComponentExecuteProcessor#NodeParam} 的字段拼出；{@code type} 取前端默认的 {@code "basic"}（Agent 组件），
+ * {@code output_type} 取 {@code "json"}；只有基类输入检查（简报 §1 把 {@code type} 误写成 {@code json}/{@code text}，
+ * 见下方该类型的示例 Javadoc）；</li>
+ * <li><b>Input</b>（<b>无样例佐证</b>）—— 形状按前端 {@code InputNode/schema.tsx}（{@code node_param: {}}、输入留空）
+ * 与 {@code InputExecuteProcessor}（把任务置 PAUSE 等用户补充输入、只有基类检查）拼出。</li>
  * </ul>
  *
  * @see AdminNodeChecks admin 的逐节点发布校验镜像与 {@code node_param} 允许键表
@@ -189,6 +223,14 @@ public final class AdminNodeSnippets {
 		examples.put("Classifier", classifierExample());
 		examples.put("Iterator", iteratorExample());
 		examples.put("Parallel", parallelExample());
+		examples.put("VariableHandle", variableHandleExample());
+		examples.put("VariableAssign", variableAssignExample());
+		examples.put("ParameterExtractor", parameterExtractorExample());
+		examples.put("MCP", mcpExample());
+		examples.put("API", apiExample());
+		examples.put("Plugin", pluginExample());
+		examples.put("AppComponent", appComponentExample());
+		examples.put("Input", inputExample());
 		return examples;
 	}
 
@@ -204,6 +246,14 @@ public final class AdminNodeSnippets {
 		rules.put("Classifier", classifierRules());
 		rules.put("Iterator", iteratorRules());
 		rules.put("Parallel", parallelRules());
+		rules.put("VariableHandle", variableHandleRules());
+		rules.put("VariableAssign", variableAssignRules());
+		rules.put("ParameterExtractor", parameterExtractorRules());
+		rules.put("MCP", mcpRules());
+		rules.put("API", apiRules());
+		rules.put("Plugin", pluginRules());
+		rules.put("AppComponent", appComponentRules());
+		rules.put("Input", inputRules());
 		return rules;
 	}
 
@@ -308,6 +358,111 @@ public final class AdminNodeSnippets {
 		Map<String, Object> nodeParam = obj("batch_size", 100, "concurrent_size", 5, "error_strategy", "terminated");
 		return config(List.of(inputParam("items", "refer", "${Start_a1b2.list}", "Array<String>")),
 				List.of(outputParam("results", "Array<String>", "")), nodeParam);
+	}
+
+	/**
+	 * VariableHandle：{@code template} 模式（样例 {@code 10014.json#VariableHandle_SIIq} 也是这条路径），
+	 * {@code template_content} 非空以满足 {@code checkVariableHandle}；输出键固定 {@code output}。另外两种模式
+	 * （{@code json} / {@code group}）与 {@code group_strategy} 只写在规则里——{@code node_param} 的允许键集
+	 * （{@code group_strategy} / {@code groups} / {@code json_params} / {@code template_content} / {@code type}）
+	 * 本来就同时容得下三模式，但一份最小示例不必把三模式的值都填上；{@code input_params} 留空（该处理器不查输入）。
+	 */
+	private static Map<String, Object> variableHandleExample() {
+		Map<String, Object> nodeParam = obj("type", "template", "group_strategy", "firstNotNull",
+				"template_content", "The weather in ${Start_a1b2.city} on ${Start_a1b2.date}", "groups", List.of(),
+				"json_params", List.of());
+		return config(List.of(), List.of(outputParam("output", "String", "")), nodeParam);
+	}
+
+	/**
+	 * VariableAssign：{@code inputs[0]} 的 {@code left} 用 {@code value} 形式（没有 {@code key}），值是会话变量引用
+	 * {@code ${conversation.var1}}——正是样例 {@code 10016.json#VariableAssign_HM3r} 的形状。这样 {@code left.value}
+	 * 非空即过 {@code checkVariableAssign}（该处理器只看 {@code left.getValue()}；不带 {@code key} 时那段错误文案里
+	 * 的 {@code left.key} 本就为空串）。输出留空：这类节点不产出可引用输出。
+	 */
+	private static Map<String, Object> variableAssignExample() {
+		List<Object> inputs = List.of(obj("id", "assign1", "left", refer("String", "${conversation.var1}"),
+				"right", refer("String", "${Start_a1b2.city}")));
+		return config(List.of(), List.of(), obj("inputs", inputs));
+	}
+
+	/**
+	 * ParameterExtractor：与样例 {@code 10027.json#ParameterExtractor_PDbI} 同形——输入键固定 {@code input}、
+	 * {@code model_config} 是占位三元组、{@code instruction} 非空；输出键 = {@code extract_params} 的 key
+	 * 加两个记账键 {@code _is_completed} / {@code _reason}。{@code extract_params} 的每项带 {@code value_from}：
+	 * 运行时它反序列化成 {@code Node.InputParam}（{@code CommonParam} 的子类，确有 {@code value_from} 字段），
+	 * 前端 {@code parameterExtractor} 面板不写它，但片段自检要求 {@code node_param} 下每个带 {@code key} 的对象
+	 * 都显式声明 {@code value_from}，所以这里补上（取值 {@code "input"}，值由模型按提示词抽取，不是引用）。
+	 */
+	private static Map<String, Object> parameterExtractorExample() {
+		Map<String, Object> modelConfig = obj("model_id", "<model_id>", "provider", "<provider>", "mode", "chat",
+				"params", List.of(), "vision_config", obj("enable", false, "params", List.of()));
+		List<Object> extractParams = List.of(extractParam("amount", "Number"), extractParam("carNumber", "String"));
+		Map<String, Object> nodeParam = obj("model_config", modelConfig,
+				"instruction", "Extract the required fields from the input.", "extract_params", extractParams,
+				"short_memory", shortMemory());
+		List<Object> outputParams = List.of(outputParam("amount", "Number", ""), outputParam("carNumber", "String", ""),
+				outputParam("_is_completed", "Boolean", ""), outputParam("_reason", "String", ""));
+		return config(List.of(inputParam("input", "refer", "${Start_a1b2.text}", "String")), outputParams, nodeParam);
+	}
+
+	/** MCP：{@code node_param} 的三项身份字段；{@code input_params} 的键是工具参数名（样例 {@code 10007.json#MCP_TnJt}）。 */
+	private static Map<String, Object> mcpExample() {
+		Map<String, Object> nodeParam = obj("server_code", "<server_code>", "server_name", "<server_name>",
+				"tool_name", "<tool_name>");
+		return config(List.of(inputParam("query", "refer", "${Start_a1b2.query}", "String")),
+				List.of(outputParam("output", "String", "")), nodeParam);
+	}
+
+	/**
+	 * API：样例 {@code 10015.json#API_DQrL} 的形状（{@code method=get}、{@code auth_type=NoAuth}、{@code output_type=json}），
+	 * 但把那里的真实 URL（{@code https://v1.jinrishici.com/all}）换成一个 start 变量引用，{@code retry_config} /
+	 * {@code try_catch_config} 与样例一致而省略样例里的 {@code try_catch_config.default_values}（那是失败分支的
+	 * 回填值，最小示例不需要）。{@code url} 必须存在且是引用——真实样例没写 URL 正是这条规则要堵的坑。
+	 */
+	private static Map<String, Object> apiExample() {
+		Map<String, Object> nodeParam = obj("output_type", "json",
+				"authorization", obj("auth_type", "NoAuth"), "headers", List.of(), "method", "get", "params", List.of(),
+				"body", obj("type", "raw", "data", ""), "timeout", obj("read", 10), "retry_config", retryConfig(),
+				"try_catch_config", obj("strategy", "noop"), "url", "${Start_a1b2.endpoint}");
+		return config(List.of(), List.of(outputParam("content", "String", "")), nodeParam);
+	}
+
+	/** Plugin：身份四字段 + 两个配置块；{@code input_params} 的键是工具参数名（样例 {@code 10011.json#Plugin_VgX0}）。 */
+	private static Map<String, Object> pluginExample() {
+		Map<String, Object> nodeParam = obj("plugin_id", "<plugin_id>", "tool_id", "<tool_id>", "tool_name", "<tool_name>",
+				"plugin_name", "<plugin_name>", "retry_config", retryConfig(), "try_catch_config", obj("strategy", "noop"));
+		return config(List.of(inputParam("encode", "refer", "${Start_a1b2.text}", "String")),
+				List.of(outputParam("content", "String", "")), nodeParam);
+	}
+
+	/**
+	 * AppComponent：<b>28 份样例里一次都没出现</b>，形状按前端 {@code AppComponent/schema.tsx} 的 {@code defaultParams}
+	 * （{@code code} / {@code type} / {@code output_type} / {@code stream_switch} / {@code short_memory}）与处理器
+	 * {@code AppComponentExecuteProcessor#NodeParam} 的字段拼出；{@code type} 取 {@code "basic"}（前端默认值，
+	 * {@code AppComponentTypeEnum.Agent}，表示 Agent 组件），{@code output_type} 取 {@code "json"}；{@code code}
+	 * 只能来自资源目录，示例用占位。注：任务简报 §1 把 {@code type} 写成了 {@code json}/{@code text}，那是把
+	 * {@code type} 与 {@code output_type} 混为一谈——实测前端与处理器里 {@code type} 是组件类别（{@code basic}/
+	 * {@code workflow}），{@code output_type} 才是 {@code json}/{@code text}。
+	 */
+	private static Map<String, Object> appComponentExample() {
+		Map<String, Object> nodeParam = obj("code", "<component_code>", "type", "basic", "output_type", "json",
+				"stream_switch", false, "short_memory", shortMemory());
+		return config(List.of(), List.of(outputParam("output", "String", "")), nodeParam);
+	}
+
+	/**
+	 * Input：<b>28 份样例里一次都没出现</b>，形状按前端 {@code InputNode/schema.tsx}（{@code input_params: []}、
+	 * {@code node_param: {}}）+ 处理器 {@code InputExecuteProcessor}（只有基类检查、运行中把任务置为 PAUSE 等用户补充）拼出；
+	 * {@code output_params} 就是运行时要收集的字段。
+	 */
+	private static Map<String, Object> inputExample() {
+		return config(List.of(), List.of(outputParam("feedback", "String", "")), obj());
+	}
+
+	/** {@code extract_params} 的一项：{@code key} / {@code type} / {@code desc} / {@code required} / {@code value_from}。 */
+	private static Map<String, Object> extractParam(String key, String type) {
+		return obj("key", key, "type", type, "desc", "", "required", true, "value_from", "input");
 	}
 
 	/** {@code SHORT_MEMORY_CONFIG_DEFAULT}（前端 {@code constant/index.ts}）。 */
@@ -501,6 +656,129 @@ public final class AdminNodeSnippets {
 				- Do not write node_param.block: the runner assembles the container body itself.
 				- node_param keeps batch_size "100" and error_strategy "terminated".
 				- Keep the input array within 200 items: the engine caps the number of items it processes at 200 and silently ignores the rest (batch_size itself is not read by the runner).
+
+				""" + commonRules();
+	}
+
+	/**
+	 * VariableHandle：三模式（{@code template} / {@code json} / {@code group}）与各自的输出键、{@code group_strategy}
+	 * 的两个取值、模板的 {@code ${}} 写法。三者与输出键的对应取自 {@code AdminOutputDeclarations}（template → {@code output}；
+	 * json → 各 {@code key}；group → 各 {@code group_name}）。
+	 */
+	private static String variableHandleRules() {
+		return """
+				- node_param.type is the mode and the three modes are mutually exclusive:
+				  "template" concatenates text and needs template_content; its single output key is output;
+				  "json" builds a JSON object from json_params and its output keys are those json_params keys;
+				  "group" picks one value per group and its output keys are the groups group_name values.
+				- template_content is a text template that interpolates other nodes with ${node_id.key}.
+				- Set node_param.group_strategy to "firstNotNull" or "lastNotNull": firstNotNull takes the first group \
+				with any value, lastNotNull the last — only meaningful in group mode.
+				- Keep input_params empty unless the mode needs a source; the processor checks no inputs of its own.
+
+				""" + commonRules();
+	}
+
+	/**
+	 * VariableAssign：赋值目标通常是会话变量 {@code ${conversation.<key>}}（必须在计划的 {@code conversation_variables}
+	 * 里声明），{@code right.value_from} 的三种取值。
+	 */
+	private static String variableAssignRules() {
+		return """
+				- node_param.inputs is a list of assignments; each entry is left, right (and an id). left is the \
+				assignment target, right the new value.
+				- The target is usually a conversation variable: node_param.left.value is ${conversation.<key>}. The \
+				key you write must be declared in the plan's conversation_variables.
+				- Spell value_from on both left and right: "refer" for another node's output \
+				${node_id.key} or ${conversation.<key>}, "input" for a literal you supply, "clear" to reset.
+				- This node produces no referenceable output; leave output_params empty.
+
+				""" + commonRules();
+	}
+
+	/** ParameterExtractor：输入键固定 {@code input}；{@code extract_params} 声明要抽的参数；输出键含两个记账键；{@code model_config} 照抄。 */
+	private static String parameterExtractorRules() {
+		return """
+				- The input key is fixed to input; its value is usually the text to parse, e.g. ${sys.query}.
+				- node_param.instruction states what to extract; it must not be empty.
+				- node_param.extract_params declares the parameters to pull out: each entry has key, type, desc and \
+				required.
+				- The output keys are exactly those extract_params keys plus the two bookkeeping keys _is_completed \
+				and _reason; reference a parsed value as ${node_id.<key>} and the whole object via ext.
+				- model_config must copy the selected model from the prompt: keep model_id and provider exactly as \
+				given, with mode "chat" and vision_config {enable: false, params: []}.
+
+				""" + commonRules();
+	}
+
+	/** MCP：{@code node_param} 三项身份字段只能取自提示里给出的选中工具；{@code input_params} 的键是工具参数名；输出键 {@code output}。 */
+	private static String mcpRules() {
+		return """
+				- node_param.server_code, server_name and tool_name take their values from the selected MCP tool \
+				given in the prompt; never invent a server or tool that the prompt did not list.
+				- input_params, when the tool takes arguments, uses the tool's parameter names as keys, each with \
+				value_from and value.
+				- The output key is output; reference it as ${node_id.output}.
+				- This node checks only the base input rule.
+
+				""" + commonRules();
+	}
+
+	/**
+	 * API：{@code method} 的五个取值、{@code authorization.auth_type} 的三种取值、占位 URL 必须改成引用 start 变量、
+	 * 输出由 {@code output_params} 声明。
+	 */
+	private static String apiRules() {
+		return """
+				- node_param.method must be one of get, post, put, delete, patch (matched case-insensitively; write \
+				lowercase). Anything else, e.g. HEAD, is rejected by the publisher.
+				- node_param.authorization.auth_type is NoAuth, ApiKeyAuth or BearerAuth.
+				- node_param.url must not be a placeholder such as https://example.com or <your-domain>: replace any \
+				placeholder with a reference to a Start variable, e.g. ${Start_a1b2.endpoint}.
+				- output_type is json or primitive: with json declare the response keys in output_params; with \
+				primitive the only output key is output.
+				- Every params / headers entry with a value must not be null.
+
+				""" + commonRules();
+	}
+
+	/** Plugin：身份四字段取自提示；{@code input_params} 是工具参数；输出键取自工具声明的输出。 */
+	private static String pluginRules() {
+		return """
+				- node_param.plugin_id, plugin_name, tool_id and tool_name take their values from the selected plugin \
+				tool given in the prompt; never invent a plugin or tool that the prompt did not list.
+				- input_params, when the tool takes arguments, uses the tool's parameter names as keys.
+				- Declare the output keys in output_params exactly as the tool declares them, then reference them as \
+				${node_id.<key>}.
+				- This node checks only the base input rule.
+
+				""" + commonRules();
+	}
+
+	/** AppComponent：仅在提示里列出应用组件时才可用；{@code code} 取自提示；{@code type} 取 {@code basic}/{@code workflow}；{@code output_type} 取 {@code json}/{@code text}。 */
+	private static String appComponentRules() {
+		return """
+				- Use this node only when the prompt lists app components. node_param.code is the component code from \
+				that list; never invent one.
+				- node_param.type is "basic" (an agent component) or "workflow" (a workflow component); node_param.output_type \
+				is "json" or "text".
+				- node_param.short_memory is {enabled: false} unless a multi-turn conversation is really needed; \
+				node_param.stream_switch is false.
+				- Declare the keys the component returns in output_params and reference them as ${node_id.<key>}.
+				- This node checks only the base input rule.
+
+				""" + commonRules();
+	}
+
+	/** Input：运行中暂停等待用户补充输入；{@code output_params} 声明要收集的字段；只在用户明确要求"中途补充信息"时使用。 */
+	private static String inputRules() {
+		return """
+				- Input pauses the run and waits for the user to supply more information; it is not a workflow entry \
+				like Start.
+				- output_params declares the fields to collect from the user, each with key, type and desc.
+				- Use it only when the user explicitly asks for mid-run information gathering; otherwise do not add one.
+				- Leave node_param as an empty object: Input takes no node_param keys.
+				- This node checks only the base input rule.
 
 				""" + commonRules();
 	}

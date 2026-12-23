@@ -52,9 +52,15 @@ class AdminNodeSnippetsTest {
 		return Stream.of("Judge", "Classifier", "Iterator", "Parallel");
 	}
 
-	/** 任务 8 的六类 + 任务 9 的四类：四个参数化用例统一跑这 10 类。 */
+	/** 任务 10 新增的八类：变量、参数抽取与工具类节点。 */
+	static Stream<String> dataAndToolTypes() {
+		return Stream.of("VariableHandle", "VariableAssign", "ParameterExtractor", "MCP", "API", "Plugin", "AppComponent",
+				"Input");
+	}
+
+	/** 任务 8 的六类 + 任务 9 的四类 + 任务 10 的八类：四个参数化用例统一跑这 18 类。 */
 	static Stream<String> allTypes() {
-		return Stream.concat(basicTypes(), controlFlowTypes());
+		return Stream.concat(basicTypes(), Stream.concat(controlFlowTypes(), dataAndToolTypes()));
 	}
 
 	@ParameterizedTest
@@ -132,6 +138,16 @@ class AdminNodeSnippetsTest {
 					&& rules.contains("subject"));
 			case "Iterator" -> assertTrue(rules.contains("${") && rules.contains("index"));
 			case "Parallel" -> assertTrue(rules.contains("concurrent_size"));
+			case "VariableHandle" -> assertTrue(rules.contains("template") && rules.contains("json") && rules.contains("group")
+					&& rules.contains("group_strategy"));
+			case "VariableAssign" -> assertTrue(rules.contains("conversation.") && rules.contains("value_from"));
+			case "ParameterExtractor" -> assertTrue(rules.contains("extract_params") && rules.contains("model_config"));
+			case "MCP" -> assertTrue(rules.contains("server_code") && rules.contains("tool_name")
+					&& rules.contains("input_params"));
+			case "API" -> assertTrue(rules.contains("authorization") && rules.contains("NoAuth") && rules.contains("placeholder"));
+			case "Plugin" -> assertTrue(rules.contains("plugin_id") && rules.contains("tool_id") && rules.contains("tool_name"));
+			case "AppComponent" -> assertTrue(rules.contains("code") && rules.contains("type"));
+			case "Input" -> assertTrue(rules.contains("pause") && rules.contains("output_params"));
 			default -> fail("unexpected type " + type);
 		}
 	}
@@ -171,6 +187,36 @@ class AdminNodeSnippetsTest {
 		// 钉住"上限"的措辞本身，而不是只钉出现过的数字：把 500/200 改成 5000/2000 也必须失败
 		assertTrue(AdminNodeSnippets.rules("Iterator").contains("within 500"), AdminNodeSnippets.rules("Iterator"));
 		assertTrue(AdminNodeSnippets.rules("Parallel").contains("within 200"), AdminNodeSnippets.rules("Parallel"));
+	}
+
+	/** 任务 10 的八类规则必须点名各自的硬字段（计划 Step 1 原文）。 */
+	@Test
+	void dataAndToolSnippetsStateTheirContracts() {
+		String vh = AdminNodeSnippets.rules("VariableHandle"), pe = AdminNodeSnippets.rules("ParameterExtractor"),
+				api = AdminNodeSnippets.rules("API");
+		assertTrue(vh.contains("template") && vh.contains("json") && vh.contains("group") && vh.contains("firstNotNull"));
+		assertTrue(pe.contains("extract_params") && pe.contains("_is_completed"));
+		// 占位 URL 必须改成引用 start 变量
+		assertTrue(api.contains("get") && api.contains("post") && api.contains("NoAuth") && api.contains("placeholder"));
+		assertTrue(AdminNodeSnippets.rules("MCP").contains("server_code")
+				&& AdminNodeSnippets.rules("MCP").contains("tool_name"));
+		assertTrue(AdminNodeSnippets.rules("Plugin").contains("plugin_id")
+				&& AdminNodeSnippets.rules("Plugin").contains("tool_id"));
+		assertTrue(AdminNodeSnippets.rules("VariableAssign").contains("conversation."));
+	}
+
+	/** 至此 18 个可选类型全部有片段；其余类型（含四个容器标记与未收的码）一律拒绝。 */
+	@Test
+	void everyPlannerSelectableTypeHasASnippetAndNothingElseDoes() {
+		for (String type : AdminNodeTypes.plannerVocabulary()) {
+			assertTrue(AdminNodeSnippets.exampleConfig(type).startsWith("{")); // 有示例
+			assertFalse(AdminNodeSnippets.rules(type).isEmpty()); // 有规则
+		}
+		for (String type : List.of("AppCustom", "AgentGroup", "IteratorStart", "IteratorEnd", "ParallelStart",
+				"ParallelEnd", "KnowledgeBase")) {
+			assertThrows(IllegalArgumentException.class, () -> AdminNodeSnippets.exampleConfig(type), type);
+			assertThrows(IllegalArgumentException.class, () -> AdminNodeSnippets.rules(type), type);
+		}
 	}
 
 	/** 节点的 id 约定：{@code <Type>_a1b2}。 */
