@@ -440,8 +440,9 @@ class AdminBranchHandlesTest {
         data(script).put("node_param", Map.of("try_catch_config", Map.of("strategy", "failBranch")));
         assertEquals(List.of("source", "fail"), AdminBranchHandles.declaredKeys(script)); assertTrue(AdminBranchHandles.isPlainFailBranch(script));
         Map<String, String> aliases = AdminBranchHandles.nameAliases(script, List.of("source", "fail"));
-        assertEquals("source", aliases.get("success")); assertEquals("fail", aliases.get("error")); assertEquals("fail", aliases.get("on_error"));
-        assertNull(aliases.get("timeout"));                                                    // 不在上游的失败分支别名集里
+        assertEquals("source", aliases.get("success")); assertEquals("fail", aliases.get("error"));
+        assertEquals("fail", aliases.get("onerror"));    // 键是**规范化之后**的名字：Dify 的 _canon_name 去掉下划线，`on_error` -> `onerror`
+        assertNull(aliases.get("timeout"));              // 不在上游的失败分支别名集里（那是 human-input 的 __timeout 别名）
         Map<String, Object> judge = node(10018L, "Judge_zMrH");
         data(judge).put("node_param", Map.of("branches", ((Map<String, Object>) data(judge).get("node_param")).get("branches"),
                 "try_catch_config", Map.of("strategy", "failBranch")));
