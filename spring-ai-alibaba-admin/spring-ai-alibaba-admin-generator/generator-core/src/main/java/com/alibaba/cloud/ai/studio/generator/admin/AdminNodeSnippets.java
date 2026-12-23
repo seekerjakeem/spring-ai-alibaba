@@ -744,7 +744,7 @@ public final class AdminNodeSnippets {
 				blank) or QueryParams; any other non-blank add_to value adds no credential. With BearerAuth or \
 				ApiKeyAuth, a missing auth_config makes the node fail at run time. No check rejects a misspelt \
 				field name: a misspelt auth_type acts as NoAuth, a misspelt key or value sends no usable \
-				credential, and a misspelt add_to falls back to Header. Keep node_param.headers and \
+				credential, and a misspelt add_to field name falls back to Header. Keep node_param.headers and \
 				node_param.params present as lists, even when empty: BearerAuth and header-mode ApiKeyAuth add \
 				to headers, query-mode ApiKeyAuth adds to params, and when the list a mode adds to is missing \
 				the node fails at run time.

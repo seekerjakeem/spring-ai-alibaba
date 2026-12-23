@@ -409,15 +409,15 @@ class AdminNodeSnippetsTest {
 		// "…or BasicAuth" 照样能过。逐句对过源码：缺 auth_config 只在 BearerAuth / ApiKeyAuth 下空指针
 		// （:179 / :189），NoAuth 或缺 authorization 时照发；auth_type 拼错按 NoAuth 处理（:176-177）；add_to 只认
 		// Header / QueryParams 两个精确拼写，缺失或空白才回落到 Header，其它非空取值两个分支都不进、不加任何
-		// 凭证（:189-201）；headers / params 两个列表缺失时 buildParams / buildHeaders 返回 null（:234 / :354），
-		// 往里加凭证的那条路径就空指针（:182、:195、:210）
+		// 凭证（:189-201）；headers / params 两个列表缺失时 buildParams / buildHeaders 返回 null（:234 / :356，都是
+		// return null 那一行），往里加凭证的那条路径就空指针（:182、:195、:210）
 		assertTrue(api.contains("- node_param.authorization.auth_type is NoAuth, ApiKeyAuth or BearerAuth. NoAuth needs no "
 				+ "auth_config. BearerAuth reads auth_config.value (the token); ApiKeyAuth reads auth_config.key and "
 				+ "auth_config.value, with auth_config.add_to set to exactly Header (the default when omitted or "
 				+ "blank) or QueryParams; any other non-blank add_to value adds no credential. With BearerAuth or "
 				+ "ApiKeyAuth, a missing auth_config makes the node fail at run time. No check rejects a misspelt "
 				+ "field name: a misspelt auth_type acts as NoAuth, a misspelt key or value sends no usable "
-				+ "credential, and a misspelt add_to falls back to Header. Keep node_param.headers and "
+				+ "credential, and a misspelt add_to field name falls back to Header. Keep node_param.headers and "
 				+ "node_param.params present as lists, even when empty: BearerAuth and header-mode ApiKeyAuth add "
 				+ "to headers, query-mode ApiKeyAuth adds to params, and when the list a mode adds to is missing "
 				+ "the node fails at run time."), api);
