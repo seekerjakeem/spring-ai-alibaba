@@ -124,16 +124,8 @@
 
 - [ ] **Step 1: 写失败的测试**
 
-`PyReprTest`：
+`PyReprTest`（只追加下面这一个用例。原计划里 `stringsUsePythonReprRules` 的两条期望把引号写反了：CPython 的 `repr("it's")` 是 `"it's"`、`repr('say "hi"')` 是 `'say "hi"'`，`PyRepr` 与现有参数化用例 `PyReprTest.java:35-41` 本来就是对的，那六个输入已被覆盖，不再重复）：
 ```java
-@Test void stringsUsePythonReprRules() {
-    assertEquals("'abc'", PyRepr.repr("abc"));
-    assertEquals("'it\\'s'", PyRepr.repr("it's"));
-    assertEquals("\"say \\\"hi\\\"\"", PyRepr.repr("say \"hi\""));
-    assertEquals("''", PyRepr.repr(""));
-    assertEquals("'节点'", PyRepr.repr("节点"));
-    assertEquals("'a\\nb'", PyRepr.repr("a\nb"));
-}
 @Test void listsLookLikePythonLists() {
     assertEquals("['true', 'false']", PyRepr.reprList(List.of("true", "false")));
     assertEquals("[]", PyRepr.reprList(List.of()));
@@ -200,6 +192,16 @@ class AdminEngineTest {
         assertEquals(List.of("true", "default"), engine.declaredBranchKeys(judge));
         assertEquals("default", engine.nameAliases(judge, List.of("true", "default")).get("else"));
         assertFalse(engine.isPlainFailBranch(judge));
+    }
+    @Test void failBranchIsOnlyDeclaredWhereTheRuntimeHonoursIt() {
+        String fail = "{\"node_param\":{\"try_catch_config\":{\"strategy\":\"failBranch\"}}}";
+        assertEquals(List.of("source", "fail"), engine.declaredBranchKeys(Graphs.node("Script_x1", "Script", fail)));   // 支持集里的普通节点
+        assertEquals(List.of("source"), engine.declaredBranchKeys(Graphs.node("LLM_x1", "LLM", fail)));                 // 运行时不认，不声明 fail
+        assertTrue(engine.isPlainFailBranch(Graphs.node("Script_x1", "Script", fail)));
+        assertFalse(engine.isPlainFailBranch(Graphs.node("LLM_x1", "LLM", fail)));
+        assertFalse(engine.nameAliases(Graphs.node("LLM_x1", "LLM", fail), List.of("source")).containsValue("fail"));
+        assertEquals(List.of("true", "default"), engine.declaredBranchKeys(Graphs.node("Judge_x", "Judge",
+                "{\"node_param\":{\"branches\":[{\"id\":\"default\"},{\"id\":\"true\"}],\"try_catch_config\":{\"strategy\":\"failBranch\"}}}")));
     }
     @Test void startVariablesAreInjectedAsDeclaredInputs() {
         Map<String, Object> start = Graphs.node("Start_x", "Start", "{\"output_params\":[]}");
@@ -306,16 +308,16 @@ Expected: 编译失败（类不存在）。
 - `PyRepr`：对应 Python `repr()` 对 `str` 与 `list` 的输出（含反斜杠、换行等转义）。
 - `AdminEngine`（保存 `ModelSelection selection`，可为 `null`）：
   - 词表、`containerMarkerType`、`containerKindPhrase = "an Iterator or Parallel"`：来自 `AdminNodeTypes`。
-  - id：`isValidNodeId` = `AdminIdScheme.isValid(node.id, data.type)`；`sanitizeNodeId` = `AdminIdScheme.sanitize(node.id, data.type, used)`；`markerNodeId` = `markerType + "_" + containerId 去掉自身类型前缀后的后缀`；`dataIdFields` = 空。
+  - id：`isValidNodeId` = `AdminIdScheme.isValid(node.id, data.type)`；`sanitizeNodeId` = `AdminIdScheme.sanitize(node.id, data.type, used)`；`markerNodeId` = `markerType + "_" + 后缀`，后缀取 `containerId` 最后一个 `_` 之后的部分（没有 `_` 就取整个 id）；容器 id 对它的类型不合法时结果也不合法，由调用方（任务 3）退回 `sanitizeNodeId`；`dataIdFields` = 空。
   - 引用：收割与改写委托 `AdminReferenceSyntax`（它的 `Ref` 多一个 `projected`，适配时丢弃）；声明、别名、唯一输出委托 `AdminOutputDeclarations`；`alwaysResolved("sys")` 为真；`namespaceStatus`：`sys` → `Optional.of(true)`，`conversation` → 看 `global_config.variable_config.conversation_params[].key`，其余 `Optional.empty()`；`injectStartVariable`：向 `data.output_params` 追加 `{key, type: "String", desc}`（`desc` 用 Dify `_label_from_variable` 的规则（runner.py:3709-3714）：驼峰处与下划线拆词、每词首字母大写、空格连接；已有同 `key` 则不动）；`referenceDisplay` = `"${" + nodeId + "." + variable + "}"`；`unresolvedReferenceHint` = `""`。
-  - handle：`declaredBranchKeys`、`nameAliases`、`isPlainFailBranch` 委托 `AdminBranchHandles`；**但 `declaredBranchKeys` 必须先用 `AdminNodeTypes.supportsTryCatch()` 过滤**——admin 运行时只对 `{Script, API, Plugin, MCP}` 生效 failBranch （`CommonConfig.java:101-102`、`AbstractExecuteProcessor.handleTryCatch` 对其余类型直接 return），而 `AdminBranchHandles` 与 Dify 一样只看策略、不看类型；LLM 这类非支持类型配了 `failBranch` 时**不得**声明 `fail` 键（见计划 3 的"已知边界与留给消费者的契约"第 1 条）；`uncountedUnusedKeys` = `{"fail"}`；`edgeKey(raw, sourceId)`：`null` / `""` / `"source"` / 等于 `sourceId` → `"source"`，以 `sourceId + "_"` 开头 → 去掉前缀，否则原样；`qualifyHandle` 委托 `AdminBranchHandles.qualify`。
+  - handle：`declaredBranchKeys`、`nameAliases`、`isPlainFailBranch` 委托 `AdminBranchHandles`；**但 `declaredBranchKeys`、`nameAliases`、`isPlainFailBranch` 必须先用 `AdminNodeTypes.supportsTryCatch()` 过滤**——admin 运行时只对 `{Script, API, Plugin, MCP}` 生效 failBranch （`CommonConfig.java:101-102`、`AbstractExecuteProcessor.handleTryCatch` 对其余类型直接 return），而 `AdminBranchHandles` 与 Dify 一样只看策略、不看类型；LLM 这类非支持类型配了 `failBranch` 时**不得**声明 `fail` 键（见计划 3 的"已知边界与留给消费者的契约"第 1 条）；`declaredBranchKeys` 只去掉 `fail`、其余键照留（带 `failBranch` 的 LLM 得到 `["source"]`，这样它的普通出边仍算已声明、`fail` 出边会被校验器报出来）；`nameAliases` 不保留值为 `fail` 的项；`isPlainFailBranch` 在非支持类型上恒为 `false`（设计稿 §9.4：fail 分支只对 Script / API / Plugin / MCP 有效）；`uncountedUnusedKeys` = `{"fail"}`；`edgeKey(raw, sourceId)`：`null` / `""` / `"source"` / 等于 `sourceId` → `"source"`，以 `sourceId + "_"` 开头 → 去掉前缀，否则原样；`qualifyHandle` 委托 `AdminBranchHandles.qualify`。
   - `healNodes` 委托 `AdminNormalizers.healNodesForPreflight(nodes, selection)`。
   - `toolIdentityProblems`：非 MCP / Plugin 节点返回空；MCP 的身份 = `"mcp:" + node_param.server_code + "/" + node_param.tool_name`，Plugin 的身份 = `"plugin:" + node_param.plugin_id + "/" + node_param.tool_name`；任一部分为空 → `"Tool node '" + node.id + "' missing provider / tool name"`；不在 `installedTools` → `"Tool " + 身份 + " is not installed for this tenant"`。
   - `extraStructuralChecks` 本任务返回空列表（任务 7 补全）；`shapeProblems` 本任务返回空列表（任务 7 补全，委托 `AdminNodeShape`）；`serialize` 本任务返回入参的深拷贝（任务 8 补全）。
 - `AdminNodeShape`（包内可见的静态方法；`AdminEngine` 的形状方法全部委托它）：
   - `newMarkerNode`：`{type: "custom", parentId: 容器 id, position: 起始 {50, 152} / 结束 {375 + 430 × n, 152}, width: 200, data: {type: 标记类型, title: "", desc: "", selected: false, input_params: [], output_params: [], node_param: {}}}`（`id` 由调用方经 `markerNodeId` 设置）。
-  - `stampContainerChild`：`parentId`、`position` 缺失时补 `{375 + 430 × childIndex, 152}`。
-  - `fillNodeDefaults(node, allNodes)`（Dify `_fill_node_defaults` :3247-3262 与 `_postprocess_graph` :1898-1914 的包装默认值）：`type` 缺失补 `"custom"`；`data` 缺失补空映射；`data.title` 缺失补节点 id（id 为空补 `"Node"`）、`desc` 补 `""`、`selected` 补 `false`、`input_params` / `output_params` 补 `[]`、`node_param` 补 `{}`；`position` 缺失补 `{x: 0, y: 0}`；`width` 缺失时：标记节点 200、容器 `375 + 430 × n + 260`（n = `parentId` 指向该容器且类型不是标记的节点数）、其它 320；容器 `height` 缺失补 400。已有的值一律不动。
+  - `stampContainerChild`：**写入（覆盖）** `parentId` 与 `position = {375 + 430 × childIndex, 152}`——子节点的位置由生成器决定（设计稿 §9.5「第 i 个子节点」的槽位），不是补缺；存 `Integer`。
+  - `fillNodeDefaults(node, allNodes)`（Dify `_fill_node_defaults` :3247-3262 给出前五项 `type` / `data` / `title` / `desc` / `selected`；其余是 admin 的形状，来自设计稿 §9.5 与前端 `spark-flow`，**不是 Dify 的**——Dify 的包装默认值是 `width` 244、`height` 100、浮点的 `position`，另有 `positionAbsolute`、`sourcePosition`、`targetPosition` 与子节点的 `zIndex`、`extent`，admin 的内部形状一概不要）：`type` 缺失补 `"custom"`；`data` 缺失补空映射；`data.title` 缺失补节点 id（id 缺失或为空串补 `"Node"`——Dify 只在键缺失时补，空串按缺失处理是 admin 侧的措辞决定）、`desc` 补 `""`、`selected` 补 `false`、`input_params` / `output_params` 补 `[]`、`node_param` 补 `{}`；`position` 缺失补 `{x: 0, y: 0}`（**存 `Integer`**：Jackson 把小整数读成 `Integer`，存成 `Double`/`Long` 会让按值比较的断言失败；`position`、`width`、`height` 同理）；`width` 缺失时：标记节点 200、容器 `375 + 430 × n + 260`（n = `parentId` 指向该容器且类型不是标记的节点数）、其它 320；容器 `height` 缺失补 400。已有的值一律不动。
   - `fillEdgeDefaults`：`sourceHandle` 缺失补 `source`，`targetHandle` 缺失补 `target`。
   - `decorateEdge`：空操作。
   - 布局常量 12 / 470 / 12 / 340。
