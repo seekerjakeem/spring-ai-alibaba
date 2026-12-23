@@ -94,5 +94,27 @@ class AdminBranchHandlesTest {
 		assertTrue(AdminBranchHandles.declaredKeys(Map.of("id", "x", "data", Map.of())).isEmpty());
 		assertFalse(AdminBranchHandles.isPlainFailBranch(Map.of("id", "x")));
 	}
+
+	/** 歧义名字必须丢弃：同一个规范化名字能指向多个不同的声明键时，一个都不给（Dify 的 fail-closed 行为）。 */
+	@Test
+void ambiguousAliasNamesAreDroppedNotGuessed() {
+		// 分类器某个条件的 subject 恰好是 "fail"，同时该节点又配了 failBranch：
+		// 于是 "fail" 这个名字同时指向条件 id "X" 与失败分支键 "fail"，两个目标不同 → 必须丢弃。
+		Map<String, Object> clf = node(10024L, "Classifier_wDI3");
+		data(clf).put("node_param", new java.util.LinkedHashMap<>(Map.of(
+				"conditions", List.of(new java.util.LinkedHashMap<>(Map.of("id", "X", "subject", "fail"))),
+				"try_catch_config", new java.util.LinkedHashMap<>(Map.of("strategy", "failBranch")))));
+		Map<String, String> aliases = AdminBranchHandles.nameAliases(clf, List.of("X", "fail"));
+		assertNull(aliases.get("fail"), "fail 同时指向条件 id 与失败分支键，必须丢弃");
+	}
+	/** 分类器的两个条件名规范化后相同 → 该名字的所有别名都要丢弃。 */
+	@Test
+	void collidingClassifierSubjectsAreDropped() {
+		Map<String, Object> clf = node(10024L, "Classifier_wDI3");
+		data(clf).put("node_param", new java.util.LinkedHashMap<>(Map.of("conditions", List.of(
+				new java.util.LinkedHashMap<>(Map.of("id", "A", "subject", "Support")),
+				new java.util.LinkedHashMap<>(Map.of("id", "B", "subject", "support"))))));
+		assertTrue(AdminBranchHandles.nameAliases(clf, List.of("A", "B")).isEmpty());
+	}
 }
 
