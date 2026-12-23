@@ -405,10 +405,17 @@ class AdminNodeSnippetsTest {
 
 		// API：BearerAuth 读 value（:179）；ApiKeyAuth 读 add_to（缺省 Header，:189-190）、key 与 value；auth_config 缺失即空指针
 		String api = AdminNodeSnippets.rules("API");
-		assertTrue(api.contains("NoAuth needs no auth_config. BearerAuth reads auth_config.value (the token); ApiKeyAuth "
-				+ "reads auth_config.key and auth_config.value, with auth_config.add_to set to Header (the default when "
-				+ "omitted) or QueryParams. Without auth_config the node fails at run time; spell the field names exactly, "
-				+ "because a misspelt one is not rejected and the request goes out without a valid credential."), api);
+		// 整条项目符号都钉住。复审实测：只从 "NoAuth needs no auth_config" 开始钉时，把类型列表改成
+		// "…or BasicAuth" 照样能过。后半句逐项对过源码：缺 auth_config 只在 BearerAuth / ApiKeyAuth 下空指针
+		// （:179 / :189），NoAuth 或缺 authorization 时照发；auth_type 拼错按 NoAuth 处理（:176-177）；add_to 只认
+		// Header / QueryParams 两个精确拼写，空白才回落到 Header，其它取值两个分支都不进、不加任何凭证（:189-201）
+		assertTrue(api.contains("- node_param.authorization.auth_type is NoAuth, ApiKeyAuth or BearerAuth. NoAuth needs no "
+				+ "auth_config. BearerAuth reads auth_config.value (the token); ApiKeyAuth reads auth_config.key and "
+				+ "auth_config.value, with auth_config.add_to set to exactly Header (the default when omitted) or "
+				+ "QueryParams; any other add_to value adds no credential. With BearerAuth or ApiKeyAuth, a missing "
+				+ "auth_config makes the node fail at run time. No check rejects a misspelt field name: a misspelt "
+				+ "auth_type acts as NoAuth, a misspelt key or value sends no usable credential, and a misspelt add_to "
+				+ "falls back to Header."), api);
 		// 不说没核实过的后果："带 null 令牌发出去"对拼错 key 的情况不成立（令牌挂在一个名字为 null 的请求头上）
 		assertFalse(api.contains("null token"), api);
 		assertTrue(api.contains("- Every params / headers entry must carry a non-null value."), api);
