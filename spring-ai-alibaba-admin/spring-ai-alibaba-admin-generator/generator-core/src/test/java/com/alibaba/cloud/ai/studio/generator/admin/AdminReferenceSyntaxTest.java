@@ -110,4 +110,27 @@ class AdminReferenceSyntaxTest {
 		return Map.of("id", id, "data", Map.of("type", "LLM", "prompt_content", text));
 	}
 
+
+	/** 投影形式与同样名字的普通引用是两条不同的引用（运行时前者是 OGNL 投影、后者是属性读取），两者都要留下。 */
+	@Test
+	void projectedAndPlainRefsCoexistAndBothSurviveSorting() {
+		List<AdminReferenceSyntax.Ref> out = AdminReferenceSyntax.orderedRefs(List.of(node("n", "${n.x} ${n.[x]} ${n.x}")));
+		assertEquals(List.of(ref("n", "x"), new AdminReferenceSyntax.Ref("n", "x", true)), out);
+	}
+	/** 空的卡片：{@code parse} 不裁剪空白（admin 运行时按原样查，带空格的引用本来就解析不了）；未闭合的方括号整段留在变量里，交给校验器报出来。 */
+	@Test
+	void spacedAndUnclosedFormsAreLeftAsWrittenNotSilentlyFixed() {
+		assertEquals(Optional.of(new AdminReferenceSyntax.Ref(" root", "x ", false)), AdminReferenceSyntax.parse(" root.x "));
+		assertEquals(Optional.of(new AdminReferenceSyntax.Ref("a", "[output", false)), AdminReferenceSyntax.parse("a.[output"));
+	}
+	/** 根后没有点号的 {@code root[key]}（admin 的字符集允许）也按投影处理。 */
+	@Test
+	void bracketDirectlyAfterTheRootIsAlsoAProjection() {
+		assertEquals(Optional.of(new AdminReferenceSyntax.Ref("root", "x", true)), AdminReferenceSyntax.parse("root[x]"));
+	}
+	@Test
+	void orderedRefsOnANodeWithoutDataIsEmpty() {
+		assertTrue(AdminReferenceSyntax.orderedRefs(List.of(Map.of("id", "n"))).isEmpty());
+	}
 }
+
