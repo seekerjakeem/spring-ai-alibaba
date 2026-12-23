@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -129,7 +130,7 @@ class AdminNodeChecksTest {
 	/**
 	 * admin 的 {@code checkNodeParam} 在三处会空指针——发布直接失败，而且没有任何文案：VariableHandle 缺
 	 * {@code type}（{@code :250}）、Judge 缺 {@code branches}（{@code :628-629}）、Iterator 整个 {@code node_param}
-	 * 缺失（{@code :1127}）。镜像不抛，但 {@code paramOf} 的文档承诺"缺 {@code node_param} 必报出错误"，而这三处
+	 * 缺失（{@code :1126}）。镜像不抛，但 {@code paramOf} 的文档承诺"缺 {@code node_param} 必报出错误"，而这三处
 	 * 按各自的规则一条都不会报，所以必须显式补一条（文案是镜像自拟的，admin 没有）。
 	 * <p>
 	 * 任务 10 的审查者发现了第一处，另外两处是顺着同一条承诺把十类处理器逐个读一遍扫出来的。每条都同时钉住
@@ -278,6 +279,9 @@ class AdminNodeChecksTest {
 	 */
 	@Test
 	void mcpAcceptsTheRetryAndTryCatchKeysTheRuntimeHonours() {
+		// 钉住精确集合：只查"这几个键在表里"拦不住表里多塞一个键，而多塞的键同样会让无效配置被放行
+		assertEquals(Set.of("server_code", "server_name", "tool_name", "retry_config", "try_catch_config"),
+				AdminNodeChecks.NODE_PARAM_KEYS.get("MCP"));
 		Map<String, Object> nodeParam = new java.util.LinkedHashMap<>();
 		nodeParam.put("server_code", "s");
 		nodeParam.put("server_name", "n");

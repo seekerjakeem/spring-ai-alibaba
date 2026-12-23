@@ -67,7 +67,7 @@ import java.util.Set;
  * 长度与下标<b>从 0 起</b>，{@code id == "default"} 的那条跳过）；</li>
  * <li>{@code IteratorExecuteProcessor}（:1117-1139）——基类输入检查 + {@code byArray} 且 {@code input_params}
  * 为空 → {@code input_params is required}；{@code byCount} 且 {@code count_limit} 缺失 →
- * {@code count_limit is required}。整个 {@code node_param} 缺失时 admin 在 {@code :1127} 空指针；镜像先按缺省的
+ * {@code count_limit is required}。整个 {@code node_param} 缺失时 admin 在 {@code :1126} 空指针；镜像先按缺省的
  * {@code byArray} 判定，若因此一条都没报（输入齐全时就是这样）则补 admin 在 Output / End 上的原句
  * {@code [nodeParam] is null}；</li>
  * <li>{@code ParallelExecuteProcessor}（:581-589）——只有基类输入检查；</li>
@@ -416,7 +416,7 @@ public final class AdminNodeChecks {
 		else if ("byCount".equals(iteratorType) && nodeParam.get("count_limit") == null) {
 			errors.add("count_limit is required");
 		}
-		// admin 在 :1127 无条件调 nodeParam.getIteratorType()：node_param 整个缺失即空指针。上面两条规则只有 byArray
+		// admin 在 :1126 无条件调 nodeParam.getIteratorType()：node_param 整个缺失即空指针。上面两条规则只有 byArray
 		// 且输入为空才会报，输入齐全时一条不报——补 admin 在 Output / End 上的原句，不让它放行；已报出时不叠加
 		if (errors.size() == before && nodeParamIsNull(node)) {
 			errors.add("[nodeParam] is null");

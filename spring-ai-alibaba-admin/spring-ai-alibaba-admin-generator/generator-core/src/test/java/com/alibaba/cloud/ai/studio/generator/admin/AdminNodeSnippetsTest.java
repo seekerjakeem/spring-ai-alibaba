@@ -31,7 +31,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * <p>
  * 期望值取自计划 3·任务 8（六类基础/输出）、任务 9（Judge / Classifier / Iterator / Parallel 四类控制流）与
  * 任务 10（VariableHandle / VariableAssign / ParameterExtractor / MCP / API / Plugin / AppComponent / Input
- * 八类数据与工具）：四个参数化用例各跑 {@code basicTypes()} ∪ {@code controlFlowTypes()} ∪
+ * 八类数据与工具）：五个参数化用例各跑 {@code basicTypes()} ∪ {@code controlFlowTypes()} ∪
  * {@code dataAndToolTypes()} 共 18 类（即 {@link AdminNodeTypes#plannerVocabulary()} 的全部成员），控制流的
  * Judge 出边在用例里按 {@link AdminBranchHandles} 连上。
  */
@@ -104,6 +104,32 @@ class AdminNodeSnippetsTest {
 	void everyInputParamCarriesAnExplicitValueFrom(String type) throws Exception {
 		JsonNode example = MAPPER.readTree(AdminNodeSnippets.exampleConfig(type));
 		walkInputParams(example.get("node_param"), p -> assertTrue(p.hasNonNull("value_from"), type + " " + p));
+	}
+
+	/**
+	 * 版式：规则正文整段进提示词，项目符号必须在第 0 列（文本块里多缩进一个空格，整行就悄悄变成了续行），
+	 * 不许有制表符和行尾空格；唯一的缩行是有意的两空格子行（Judge、VariableHandle 各有几行）。
+	 * <p>
+	 * 收尾复审实测：项目符号前多一个空格时没有任何测试会失败。
+	 * <p>
+	 * 行尾空格那条断言针对的是拼接进来的文本：文本块里的行尾空格 javac 会直接去掉（实测，JDK 17.0.18），
+	 * 在文本块里写了也到不了输出。
+	 */
+	@ParameterizedTest
+	@MethodSource("allTypes")
+	void everyRuleLineIsAColumnZeroBulletOrATwoSpaceSubLine(String type) {
+		String rules = AdminNodeSnippets.rules(type);
+		assertFalse(rules.contains("\t"), () -> type + ": a rule line contains a tab");
+		assertFalse(rules.contains("\r"), type);
+		for (String line : rules.split("\n", -1)) {
+			assertFalse(!line.isEmpty() && !line.equals(line.stripTrailing()),
+					() -> type + ": trailing whitespace in: [" + line + "]");
+			if (line.isEmpty()) {
+				continue;
+			}
+			assertTrue(line.startsWith("- ") || line.startsWith("  ") && !line.startsWith("   "),
+					() -> type + ": neither a column-0 bullet nor a two-space sub-line: [" + line + "]");
+		}
 	}
 
 	@ParameterizedTest
@@ -381,7 +407,10 @@ class AdminNodeSnippetsTest {
 		String api = AdminNodeSnippets.rules("API");
 		assertTrue(api.contains("NoAuth needs no auth_config. BearerAuth reads auth_config.value (the token); ApiKeyAuth "
 				+ "reads auth_config.key and auth_config.value, with auth_config.add_to set to Header (the default when "
-				+ "omitted) or QueryParams. Without auth_config the node fails at run time"), api);
+				+ "omitted) or QueryParams. Without auth_config the node fails at run time; spell the field names exactly, "
+				+ "because a misspelt one is not rejected and the request goes out without a valid credential."), api);
+		// 不说没核实过的后果："带 null 令牌发出去"对拼错 key 的情况不成立（令牌挂在一个名字为 null 的请求头上）
+		assertFalse(api.contains("null token"), api);
 		assertTrue(api.contains("- Every params / headers entry must carry a non-null value."), api);
 		assertFalse(api.contains("only for NoAuth"), api);
 		assertFalse(api.contains("null entries are skipped"), api);

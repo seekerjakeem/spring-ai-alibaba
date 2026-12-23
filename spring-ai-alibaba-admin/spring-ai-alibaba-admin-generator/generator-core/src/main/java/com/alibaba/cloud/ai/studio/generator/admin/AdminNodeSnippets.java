@@ -741,8 +741,8 @@ public final class AdminNodeSnippets {
 				- node_param.authorization.auth_type is NoAuth, ApiKeyAuth or BearerAuth. NoAuth needs no \
 				auth_config. BearerAuth reads auth_config.value (the token); ApiKeyAuth reads auth_config.key and \
 				auth_config.value, with auth_config.add_to set to Header (the default when omitted) or QueryParams. \
-				Without auth_config the node fails at run time; a misspelt field name is not rejected, the request \
-				simply goes out with a null token.
+				Without auth_config the node fails at run time; spell the field names exactly, because a misspelt \
+				one is not rejected and the request goes out without a valid credential.
 				- node_param.url must not be a placeholder such as https://example.com or <your-domain>: replace any \
 				placeholder with a reference to a Start variable, e.g. ${Start_a1b2.endpoint}.
 				- output_type is json or primitive: with json declare the response keys in output_params; with \
