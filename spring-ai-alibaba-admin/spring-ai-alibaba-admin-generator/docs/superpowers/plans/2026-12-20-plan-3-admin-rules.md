@@ -39,6 +39,24 @@
 4. 速查片段里出现 admin 不认识的 `node_param` 字段名（运行时被静默忽略，等于丢了配置）：钉在任务 8–10 每个片段自检的 `unknownNodeParamKeys` 断言。
 5. `value_from` 补默认值时把字面量误判成引用：钉在任务 7 的 `valueFromFollowsTheShapeOfTheValue`。
 
+## 已知边界与留给消费者的契约（2026-12-23，来自各任务的独立审查）
+
+> 这一节记录**审查确认过、但决定不在本计划里改**的边界。它们不是缺陷，但**下游消费者（计划 4a 的 `AdminEngine`、计划 4b 的 Builder）必须知道**，否则会把"能过校验"误当成"运行时会生效"。
+
+1. **失败臂只在 admin 支持的类型上生效——消费者必须 gate**。`AdminBranchHandles.declaredKeys` 与 `isPlainFailBranch` **只按 `try_catch_config.strategy == "failBranch"` 判定**，不看类型（Dify 同样与类型无关）。但 admin 运行时只对 `{Script, API, Plugin, MCP}` 生效（`CommonConfig.tryCatchSupportNodeTypeSet`，`CommonConfig.java:101-102`；`AbstractExecuteProcessor.handleTryCatch` 对其余类型直接 `return`）。**因此：**
+   - 生成器在**非支持类型**（如 `LLM`，真实样例里就有 LLM 带 `try_catch_config`）上看到 `failBranch` 时，不得据此认为存在一条可走的 `fail` 出边；
+   - 计划 4a 的 `AdminEngine` 实现 `declaredBranchKeys` 时，应当把 `AdminNodeTypes.supportsTryCatch()` 作为判据之一（即：非支持类型上不声明 `fail` 键），**并在那里写明这一取舍**——本计划的 `AdminBranchHandles` 保持与 Dify 一致、不改。
+   - 生成器侧同理：向模型描述 fail 分支时，只对支持集内的类型说明。
+2. **`AdminOutputDeclarations` 有两处是"静态表近似动态运行时"**，审查确认是设计 §9.3 的原样照搬，**不要"顺手修正"**：
+   - `Plugin`：运行时输出是工具返回的**原始字符串**（`PluginExecuteProcessor` 用 `result.getOutput()`），不是按 `output_params` 逐键构造；表里取 `output_params[].key` 是对"解析后的工具响应"的近似。
+   - `AppComponent`（json 模式）与 `API`（primitive 模式）：运行时可能产出比 `output_params` **更多**的键（AppComponent 还会给 `outputStream` 与任意结果键；API 只在 UI 默认参数下才是固定 `output`）。引用校验按表走，宁可宽松也不要漏报。
+3. **`AdminReferenceSyntax` 的两条判定是"贴着 admin、不贴 Dify"的**：`parse` **不裁剪空白**（admin 按原样查表达式，带空格的引用本来就解析不了，应当报出来而不是被悄悄修好）；**未闭合的方括号整段留在变量里**，交给校验器报。审查确认这是有意的"响亮失败"，不要改成静默修复。
+4. **`AdminNormalizers` 是原地修改**（与 `AdminReferenceSyntax` 返回新树相反）。调用方**不能把用 `Map.of` / `List.of` 造出来的不可变集合传进来**（会抛 `UnsupportedOperationException`）。计划 4a 的 `AdminEngine` 调它之前必须保证节点来自 Jackson 解析（可变）。
+5. **`AdminNormalizers` 返回的被改动 id 列表按"节点在入参列表里的顺序、去重"**，与 Dify 的"按修复器顺序"不同（计划的约定如此）。下游若依赖这个顺序（例如日志或错误列表），按图顺序理解。
+6. **`AdminReferenceSyntax.orderedRefs` 用三键排序**（`nodeId`、`variable`、`projected`），所以 `${n.x}` 与 `${n.[x]}` 是**两条**引用（运行时前者是属性读取、后者是 OGNL 投影，确实不同）。下游若假设"(节点,变量) 唯一"，会拿到两条。
+7. **`AdminNodeChecks` 的两处判定是"保留源码判定实质 + 补空值保护"**：Judge 的 `right == null || left.getValue() == null`（源码自身的疏忽，镜像判的仍是 `left` 的值但补了 `left == null` 保护），以及拼装文本里的重复子前缀（`insert(0, ...)` 的真实行为）。**逐字对齐是为了让用户在 admin 里看到同一句话**，不是 bug。
+8. **`NODE_PARAM_KEYS` 是"处理器 `@JsonProperty` ∪ 样例实际出现"**：其中 `Parallel.error_strategy`、`Plugin.plugin_name`、`Script.retry_config`/`try_catch_config` 只有前端/样例佐证、不在那几类的 `NodeParam` 类里。**新增字段时必须同时更新这张表**，否则生成器产出的配置会被运行时静默忽略（任务 8–10 的片段自检断言正是为此）。
+
 ## 测试辅助：`AdminSnapshots`（任务 1 建立，全程复用）
 
 `generator-core/src/test/java/com/alibaba/cloud/ai/studio/generator/admin/AdminSnapshots.java`：
