@@ -1,5 +1,7 @@
 # 实施计划 4a：图算法与结构校验（Dify 通用算法移植 + admin 引擎适配）
 
+> **开工前必须先定的一件事（2026-12-23 用户确认，来自计划 3 的收尾；详见计划 3「已知边界与留给消费者的契约」第 12 条）**：**数组里的非对象元素、类型写错的容器由谁校验。** 计划 3 的三个规则类（`AdminNodeChecks.asList`、`AdminBranchHandles`、`AdminOutputDeclarations`）都静默跳过这种元素，而 admin 那边必败——实测：字符串元素在 Jackson 反序列化时抛 `IllegalArgumentException`，`null` 元素能反序列化、随后空指针；同一类的还有类型写错的容器（如 Judge 的 `branches: "x"`：admin 抛 `MismatchedInputException`，镜像放行）。目前只有真实引擎那一层（`EngineValidator`）兜得住。本计划要在动手前决定它落在哪一层（任务 7 的结构校验、改成响亮失败、还是在各规则类里各报一条），并写进 `WorkflowEngine` 的契约。**不要悄悄略过这一条。**
+
 > **构建约定（2026-12-21 迁入 fork 后）**：本模块是 spring-ai-alibaba-admin 的子模块。文中所有 `mvn` 命令都在 fork 的 `spring-ai-alibaba-admin/` 目录下执行，并带 `-pl :spring-ai-alibaba-admin-generator-core`；源码路径 `generator-core/src/…` 相对该目录下的 `spring-ai-alibaba-admin-generator/`。本文件与设计稿位于 `spring-ai-alibaba-admin-generator/docs/superpowers/`。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -748,6 +750,7 @@ git commit -m "feat(admin): port the two-pass variable reference reconciliation"
 **Interfaces:**
 - Produces: `public final class StructureValidator { public static List<GenerateError> validate(Map<String, Object> graph, WorkflowEngine engine, ValidationContext ctx); }`（`ctx` 为 `null` = 不做目录类检查）。
 - Consumes: 任务 1、2；`VariableReconciler.orderedRefs`；`BranchHandleRepair.undeclared`；计划 3 的 `AdminNodeChecks`。
+- **待定（见文首）**：数组里的非对象元素（`["abc"]`、`[null]`）与类型写错的容器（如 `branches: "x"`）是否在这里报错，开工前先定；定了之后再写对应用例。
 
 - [ ] **Step 1: 写失败的测试**
 

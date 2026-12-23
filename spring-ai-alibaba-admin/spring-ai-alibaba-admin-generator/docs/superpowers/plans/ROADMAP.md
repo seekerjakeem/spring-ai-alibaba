@@ -12,8 +12,8 @@
 | V | `docs/superpowers/plans/2026-12-21-plan-v-real-engine-verification.md` | 真实引擎验证：迁入 fork + 三层自动验证（进程内发布校验、本地 admin 真实执行、端到端） | **已完成**（2026-12-21）。前两层已打通并自动化：`EngineValidator` 进程内调用 admin 的发布校验（28 份导出配置校准：22 通过 / 4 被引擎拒绝 / 2 被预检拦下）；`AdminClient` + `RealExecutionSmokeTest` 在本地 admin 真实运行手写的最小工作流。**第三层（自然语言 → 生成 → 导入运行）尚未做，并入计划 5**——这是整条链子唯一没有端到端跑过的地方，不能忘 |
 | 1 | `2026-12-19-plan-1-json-repair-port.md` | json-repair 0.60.1 移植（2023 条黄金语料；6 个任务 + 3b 差分模糊工具 + 4a/4b/6b 追补） | **代码已完成**（2026-12-22）：任务 1–6、3b、4a、4b、6b 全部交付并复审通过。上游测试搬运 97/97（`UpstreamCasesTest`）、黄金语料 2023/2023、模块全量 **2206/0/0**。6b 复审的 1 处 Low 已修（`0bbb4f1b7`）。参照副本已核为官方原版（wheel RECORD 28/28 + GitHub v0.60.1 标签 + PyPI sdist 三方一致）。**余 1 项收尾**：独立复算"六个文件里每条上游函数都被搬运或被记录为排除"（任务中期计数从 85 改到 97，值得换个角度重算一次） |
 | 2 | `2026-12-20-plan-2-llm-invoke.md` | 结果类型、LLM 客户端、响应解析、调用重试与参数钳制（4 个任务，任务 4 拆为 4-1/4-2） | **已完成**（2026-12-22/23）。四类交付：结果信封与错误码、LLM 客户端、响应解析、调用器与参数钳制；外加 `PyRepr` 与 Planner 契约。每个任务都通过独立审查，审查后修补已落地（含一处真实的 Python/Java 大小写折叠分歧、三处注释里的假事实）。模块 **2394/0/0**；`PyRepr` 的字符串/浮点/可打印判定与 Planner 契约都与真实 Python 做过差分验证（0 处不一致） |
-| 3 | `2026-12-20-plan-3-admin-rules.md` | admin 引擎规则：词表、id 方案、`${}` 引用语法、输出声明、分支 handle、发布校验镜像、修复集、速查片段（10 个任务） | **下一步**。台账与实测基线已备好（`.superpowers/sdd/2026-12-20-plan-3-admin-rules/progress.md`）；派发前已量出一处计划缺陷：`AdminNodeTypes` 的常量表与 admin `NodeTypeEnum` 不一致（计划 22 个 vs 源码 24 个，多了 `APP_COMPONENT`、漏了 `AppCustom`/`AgentGroup`），任务 1 的简报要拆成「全量 24」与「Planner 可选 18」两张表 |
-| 4a | `2026-12-21-plan-4a-graph-algorithms.md` | Dify 通用图算法逐函数移植 + `WorkflowEngine` / `AdminEngine`；用 Dify 语义的测试引擎原样移植上游直调测试，admin 侧用 13 份数据库样例做往返黄金测试（8 个任务） | 已写，待执行 |
+| 3 | `2026-12-20-plan-3-admin-rules.md` | admin 引擎规则：词表、id 方案、`${}` 引用语法、输出声明、分支 handle、发布校验镜像、修复集、速查片段（10 个任务） | **已完成**（2026-12-23）。10 个任务全部交付，每个都走完五步（交付 / 派发审查 / 审查结论 / 修复 / 修复的范围化复审）。交付 9 个规则类（`AdminNodeTypes`、`AdminNodeTypeDescriptions`、`AdminIdScheme`、`AdminReferenceSyntax`、`AdminOutputDeclarations`、`AdminBranchHandles`、`AdminNodeChecks`、`AdminNormalizers`、`AdminNodeSnippets`）；13 份完整样例的每个节点都通过发布校验镜像、三个共享修复在它们上面是空操作；18 类 Planner 词表节点都有速查片段。模块 **2583/0/0**。审查发现并修掉的主要问题：两句与 admin 源码相反的规则（ParameterExtractor 并没有 `ext` 输出键；VariableHandle 的 firstNotNull 在分组内逐个变量取）、引擎静默丢弃超额条数的上限没写进规则、发布校验镜像放行了三种 admin 发布时会空指针的节点、MCP 允许键表漏了两个运行时真实生效的键。边界与留给消费者的事项共 13 条，见计划文档「已知边界与留给消费者的契约」；**第 12 条必须在计划 4a 开工前定**（数组里的非对象元素与类型写错的容器由谁校验）。**用户要求：计划 3 收口后先汇报，不自动进 4a。** |
+| 4a | `2026-12-21-plan-4a-graph-algorithms.md` | Dify 通用图算法逐函数移植 + `WorkflowEngine` / `AdminEngine`；用 Dify 语义的测试引擎原样移植上游直调测试，admin 侧用 13 份数据库样例做往返黄金测试（8 个任务） | 已写，待执行（**等用户发话**）。**开工前先定一件事**：数组里的非对象元素与类型写错的容器由谁校验（见计划 4a 文首与任务 7） |
 | 4b | `2026-12-21-plan-4b-pipeline.md` | 工具目录、提示词模板、admin 提示词、Planner/Builder 阶段、装配、工具水合、主流程；上游端到端测试原样移植（7 个任务） | 已写，待执行 |
 | 5 | `2026-12-21-plan-5-cli-and-smoke.md` | 资源目录、Dify Builder 重试循环、命令行测试用例、实况冒烟（3 个任务） | 已写，待执行 |
 
@@ -49,6 +49,9 @@
 - **LLM 错误分类贴 Dify 的供应商插件规则（2026-12-22 用户裁决"改，就按 Dify 的规则"）**：Dify 核心只重试三个异常类（`InvokeConnectionError`/`InvokeServerUnavailableError`/`InvokeRateLimitError`，`runner.py:266-269`），状态码到异常类的映射由插件决定；本模块采用 **GLM 插件**的映射（`models/zhipuai/models/_common.py:49-81`）：连接失败/超时、429、≥500 为瞬态，其余（含 408/409/425）为永久；200 但响应体为空或非 JSON 对象按基类 `InvokeError` 处理，不重试。证据留档 `docs/reference/dify-plugins/`。
 
 - **json-repair 用自己移植的，不采用现成 Java 库**（2026-12-21 实测后用户定调"以严谨、质量更高为准"）：拿原版 0.60.1 对 1978 条输入的实跑结果逐条对账，`du00cs/json-repairj`（较早 Python 版本的移植）一致 85.3%（截断的 JSON 只有 77%，12 条输入崩溃），`HAibiiin/json-repair`（ANTLR，独立实现）一致 26%、68% 的输入抛异常；`io.cequence:json-repair` 是 Scala 库且不是移植。自己的移植以全部黄金用例通过为验收（语料 2026-12-21 扩充为 2023 条，末尾 45 条是含非 BMP 字符的用例）。
+- **2026-12-23 用户决定**：数组里的非对象元素（`["abc"]`、`[null]`）与类型写错的容器，计划 3 的规则类会放行而 admin 必败——不在计划 3 顺手改，**留到计划 4a 设计时统一决定，4a 开工先处理**（原话「我也是这么认为的，但是你的记住」）。详见计划 3「已知边界与留给消费者的契约」第 12 条与计划 4a 文首。
+- **2026-12-23 用户要求模型用自动**：派子代理不传 `model`（不指定实测可用）；两处配置里固定成 GLM 的映射已删，备份在 `~/.claude/settings.json.bak-20261223-212411` 与 `~/.claude/backups/spring-ai-alibaba-settings.local.json.bak-20261223-212411`。网关有并发限制（同时 6 个请求有 1 个 429），同时派发的子代理不超过 3 个。这个凭据下 **Artifact 工具不可用**，进度看板只更新本地两份 HTML。
+- **2026-12-23 用户指令**：计划 3 弄完了先停下汇报，不自动进计划 4a。
 
 ## 已核实的环境事实
 
@@ -59,7 +62,7 @@
 
 ## 执行方式备忘（给压缩后的自己）
 
-- 每个任务：`bash <superpowers>/skills/subagent-driven-development/scripts/task-brief PLAN N` 取简报 → 派实现者（`Agent`，模型 `sonnet`）→ `review-package PLAN BASE HEAD` → 派审查者（`Agent`，`sonnet`）→ 需要修复时派**全新**实现者做修复轮（用户拒绝过一次 `SendMessage` 恢复子代理，此后一律用 `Agent` 派新的）→ 范围化复审。
+- 每个任务：`bash <superpowers>/skills/subagent-driven-development/scripts/task-brief PLAN N` 取简报 → 派实现者（`Agent`，**不传 `model`**——用户 2026-12-23 要求模型用自动，两处配置里固定成 GLM 的映射已删，不指定实测可用；网关有并发限制，同时派发不超过 3 个）→ `review-package PLAN BASE HEAD` → 派审查者（`Agent`，同样不传 `model`）→ 需要修复时派**全新**实现者做修复轮（用户拒绝过一次 `SendMessage` 恢复子代理，此后一律用 `Agent` 派新的）→ 范围化复审。
 - 实现者会因 API 超时/断连而中断：用 `Agent` 重新派发同一个任务，并在派单里说明"之前的运行中断、仓库里没有/有哪些产物"。
 - 计划里凡是我凭记忆写的期望值都可能错：派单前用原版（Python / Dify 源码 / admin 源码）实跑核对。已因此更正过计划 1 的 7 处、计划 3 的 7 处、修复说明 2 处，以及控制者自己写的 1 条测试（2026-12-21，提交前被"先跑原版"的规矩拦下）。**这条规矩对控制者自己同样适用。**
 - 字符过滤式圈的是"字符"，不是"解析路径"：给某个任务挑黄金子集前，先用原版插桩核对这些输入会走到哪些解析器（任务 3 曾因此定了一个不可能达成的验收）。
