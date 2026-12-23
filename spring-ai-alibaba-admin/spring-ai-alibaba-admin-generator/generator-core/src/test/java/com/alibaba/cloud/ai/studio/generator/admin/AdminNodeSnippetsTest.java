@@ -163,6 +163,12 @@ class AdminNodeSnippetsTest {
 				&& AdminNodeSnippets.rules("Iterator").contains("index"));
 		assertTrue(AdminNodeSnippets.rules("Parallel").contains("concurrent_size"));
 	}
+	/** 运行时会静默钳制的两个上限必须写进规则（否则生成的配置被悄悄改小）。 */
+	@Test
+	void iteratorAndParallelStateTheEngineCaps() {
+		assertTrue(AdminNodeSnippets.rules("Iterator").contains("500"), AdminNodeSnippets.rules("Iterator"));
+		assertTrue(AdminNodeSnippets.rules("Parallel").contains("200"), AdminNodeSnippets.rules("Parallel"));
+	}
 
 	/** 节点的 id 约定：{@code <Type>_a1b2}。 */
 	private static String nodeId(String type) {
