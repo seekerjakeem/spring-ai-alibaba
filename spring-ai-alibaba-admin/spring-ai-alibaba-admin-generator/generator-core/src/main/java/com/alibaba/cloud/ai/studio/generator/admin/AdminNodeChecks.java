@@ -289,7 +289,8 @@ public final class AdminNodeChecks {
 		Map<String, Object> nodeParam = paramOf(node);
 		// admin 在 :628-629 无条件调 config.getBranches().stream()：branches 缺失（或 node_param 整个缺失）即空指针，
 		// 没有文案可抄；下面两段循环都以 branches 为准，缺失时一条都不会报，所以必须在这里补一条。
-		// 空数组不算缺失：admin 对空数组既不抛也不拦，镜像同样放行
+		// 空数组不算缺失：admin 对空数组既不抛也不拦，镜像同样放行。下面的 return 在行为上是多余的
+		// （branches 缺失时，后面两段循环本来就不会执行），留着只是为了读起来明确。
 		if (nodeParam.get("branches") == null) {
 			errors.add("[branches] is missing");
 			return;
@@ -429,7 +430,7 @@ public final class AdminNodeChecks {
 	 * <p>
 	 * admin 在 {@code :250} 无条件调 {@code nodeParam.getType().equals(...)}：{@code type} 缺失（或整个
 	 * {@code node_param} 缺失）即空指针，没有文案可抄。三个分支又是 else if 链，{@code type} 缺失时一条都不命中，
-	 * 不补这条就会放行一个 admin 发布不了的节点。
+	 * 不补这条就会放行一个 admin 发布不了的节点。后面的 return 同理是多余的（三个分支对 null 都不命中）。
 	 */
 	private static void checkVariableHandle(Map<String, Object> node, List<String> errors) {
 		Map<String, Object> nodeParam = paramOf(node);

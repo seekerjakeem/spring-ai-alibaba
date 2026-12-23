@@ -67,17 +67,18 @@ class AdminNodeChecksTest {
 		// Retrieval 覆写了 checkInputParams（RetrievalExecuteProcessor:157-165），所以它的输入错误是
 		// "Input is empty" 而不是基类那句（计划这里写的是基类文案，与源码不符；以源码为准）
 		rejects(10026L, "Retrieval_sjVQ", node -> input(node).get(0).put("value", null), "Input is empty");
+		// Judge / Classifier 的这几条是拼接文本：admin 把整段作为一个元素放进错误列表，所以期望值是整段（含换行）
 		rejects(10018L, "Judge_zMrH", node -> branch(node, "qZWF").put("conditions", List.of()),
-				"No conditions selected;");
+				"No.1Branch configuration error：\nNo conditions selected;\n");
 		rejects(10018L, "Judge_zMrH", node -> branch(node, "qZWF").put("id", "other"),
-				"There are one or more conditional branches with no subsequent nodes;");
+				"No.1Branch configuration error：\nThere are one or more conditional branches with no subsequent nodes;\n");
 		rejects(10018L, "Judge_zMrH", node -> condition(branch(node, "qZWF"), 0).put("operator", ""),
-				"Operator not selected;");
+				"No.1Condition configuration error：\nOperator not selected;\n");
 		rejects(10024L, "Classifier_wDI3", node -> param(node).put("conditions", List.of()),
-				"[conditions] is missing;");
+				"[conditions] is missing;\n");
 		rejects(10024L, "Classifier_wDI3",
 				node -> ((List<Map<String, Object>>) param(node).get("conditions")).get(1).put("subject", ""),
-				"[conditions.1.subject] is missing;");
+				"[conditions.1.subject] is missing;\n");
 		rejects(10024L, "Classifier_wDI3", node -> param(node).remove("model_config"), "[modelConfig] is missing");
 		rejects(10027L, "ParameterExtractor_PDbI", node -> param(node).put("instruction", ""),
 				"[instruction] is empty");
@@ -113,10 +114,11 @@ class AdminNodeChecksTest {
 		// 10015 的 node_param.params 是空数组，所以这里自己放一项再把它置空
 		rejects(10015L, "API_DQrL", node -> param(node).put("params",
 				new java.util.ArrayList<>(List.of(new java.util.LinkedHashMap<>(Map.of("key", "q", "value_from", "input", "value", "1"))))
-				.stream().map(m -> { m.put("value", null); return m; }).toList()), "input param [");
+				.stream().map(m -> { m.put("value", null); return m; }).toList()), "input param [q] is empty or is illegal");
 		rejects(10020L, "End_OJNP", node -> data(node).put("node_param", null), "[nodeParam] is null");
 		rejects(10018L, "Judge_zMrH", node -> condition(branch(node, "qZWF"), 0).put("left",
-				Map.of("value_from", "input", "type", "String")), "The left value is empty");
+				Map.of("value_from", "input", "type", "String")),
+				"No.1Condition configuration error：\nThe left value is empty;\n");
 	}
 
 	@Test
@@ -172,12 +174,47 @@ class AdminNodeChecksTest {
 		assertEquals(List.of("[nodeParam] is null"),
 				checkAfter(10020L, "End_OJNP", node -> data(node).put("node_param", null)));
 		// Judge：条件缺 left 时走的是补上的空值保护，报文案而不是空指针。right 必须在场，否则第三处判定会先短路
-		String judgeText = String.join("\n", checkAfter(10018L, "Judge_zMrH", node -> {
+		assertEquals(List.of("No.1Condition configuration error：\nThe left value is empty;\n"), checkAfter(10018L, "Judge_zMrH", node -> {
 			Map<String, Object> c = condition(branch(node, "qZWF"), 0);
 			c.put("left", null);
 			c.put("right", Map.of("value_from", "input", "type", "String", "value", "x"));
 		}));
-		assertTrue(judgeText.contains("The left value is empty"), judgeText);
+	}
+
+	/**
+	 * Judge 的第三处判定是类注释里点名"要照源码来"的那一处：源码写的是 {@code right == null || left.getValue() == null}
+	 * ——判的其实是<b>左值</b>，所以左值为空时同一句 {@code The left value is empty;} 会出现两遍；右值缺失、算子又需要
+	 * 右值时，报的也是这一句。此前没有任何用例走到这里：把这一处删掉、改文案、或者"修好"成判右值，都能过全部测试。
+	 * 期望值照 {@code JudgeExecuteProcessor#checkNodeParam} 的算法推导。
+	 */
+	@Test
+	void judgeThirdSiteKeepsTheSourceJudgement() {
+		String prefix = "No.1Condition configuration error：\n";
+		String line = "The left value is empty;\n";
+		Map<String, Object> right = Map.of("value_from", "input", "type", "String", "value", "x");
+		// 左值为空、算子需要右值、右值完好：同一句出现两遍（"修好"成判右值的话只有一遍）
+		assertEquals(List.of(prefix + line + line), checkAfter(10018L, "Judge_zMrH", node -> {
+			Map<String, Object> c = condition(branch(node, "qZWF"), 0);
+			c.put("left", Map.of("value_from", "refer", "type", "String"));
+			c.put("operator", "eq");
+			c.put("right", right);
+		}));
+		// 左值完好、算子不需要右值、right 缺失：什么都不报（那四个算子豁免）
+		assertEquals(List.of(),
+				checkAfter(10018L, "Judge_zMrH", node -> condition(branch(node, "qZWF"), 0).put("right", null)));
+		// 左值为空、算子没选：只报左值和算子两句，第三处不再重复（算子空白时它不触发）
+		assertEquals(List.of(prefix + line + "Operator not selected;\n"), checkAfter(10018L, "Judge_zMrH", node -> {
+			Map<String, Object> c = condition(branch(node, "qZWF"), 0);
+			c.put("left", Map.of("value_from", "refer", "type", "String"));
+			c.put("operator", "");
+			c.put("right", right);
+		}));
+		// 左值完好、算子需要右值、right 缺失：报的是"左值为空"这一句——源码的疏忽，照抄
+		assertEquals(List.of(prefix + line), checkAfter(10018L, "Judge_zMrH", node -> {
+			Map<String, Object> c = condition(branch(node, "qZWF"), 0);
+			c.put("operator", "eq");
+			c.put("right", null);
+		}));
 	}
 
 	/**
@@ -277,25 +314,25 @@ class AdminNodeChecksTest {
 	}
 
 	/**
-	 * 加载样例 → 深拷贝目标节点 → 先断言改动前基线本就通过 → 执行改动 → 断言镜像的拼接文本包含期望片段
-	 * （{@code expectedFragment} 为 {@code null} 表示"改动后仍不应有错误"）。
-	 *
+	 * 加载样例 → 深拷贝目标节点 → 先断言改动前基线本就通过 → 执行改动 → 断言镜像的<b>整个错误列表恰好是</b>
+	 * {@code expectedError} 这一个元素（{@code expectedError} 为 {@code null} 表示"改动后仍不应有错误"）。
 	 * <p>
-	 * 边直接从样例传入（Judge / Classifier 的出边检查依赖它）；节点深拷贝后再改，避免污染同一次加载出来的图。
+	 * 判的是整个列表，不是"包含某句"：句尾多一个字符、或者多报一句，都过不了。Judge / Classifier 的拼接文本在 admin 里
+	 * 是作为一个元素放进错误列表的，所以这里的期望值写整段，含换行。边直接从样例传入（Judge / Classifier 的出边检查
+	 * 依赖它）；节点深拷贝后再改，避免污染同一次加载出来的图。
 	 * @param versionId 样例版本号
 	 * @param nodeId 目标节点 id
 	 * @param mutation 对节点副本的改动
-	 * @param expectedFragment 期望出现在错误文本里的原文片段；{@code null} 表示期望无错误
+	 * @param expectedError 期望的唯一一条错误原文；{@code null} 表示期望无错误
 	 */
 	private static void rejects(long versionId, String nodeId, Consumer<Map<String, Object>> mutation,
-			String expectedFragment) {
+			String expectedError) {
 		List<String> errors = checkAfter(versionId, nodeId, mutation);
-		if (expectedFragment == null) {
+		if (expectedError == null) {
 			assertTrue(errors.isEmpty(), () -> nodeId + " should stay valid but got: " + errors);
 		}
 		else {
-			assertTrue(String.join("\n", errors).contains(expectedFragment),
-					() -> nodeId + " expected [" + expectedFragment + "] in " + errors);
+			assertEquals(List.of(expectedError), errors, () -> nodeId + " after the mutation");
 		}
 	}
 

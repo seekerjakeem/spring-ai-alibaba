@@ -39,7 +39,8 @@ import java.util.Optional;
  * 该表由计划 3·任务 1 的 Interfaces 与设计文档 §9.1 的角色表共同定义。{@link #plannerVocabulary()} 的<b>成员</b>是
  * 设计文档 §9.1 的 18 个；它的<b>顺序</b>取自计划那段 Interfaces 的清单，<b>不是</b> §9.1 的书写顺序（实测 §9.1 把
  * {@code VariableHandle} 排在 {@code VariableAssign} 之前、把 {@code Input}/{@code Output}/{@code End} 排在最后，
- * 与这里的顺序不同）。顺序以本枚举的声明顺序为准，并由 {@code AdminNodeTypesTest} 对 {@link #plannerVocabulary()} 的断言冻结。
+ * 与这里的顺序不同）。{@link #plannerVocabulary()} 的顺序以常量 {@code PLANNER_VOCABULARY} 的书写顺序为准——它与本枚举
+ * 常量的声明顺序也不同——并由 {@code AdminNodeTypesTest} 对它的断言冻结。
  *
  * @see admin NodeTypeEnum（spring-ai-alibaba-admin-server-runtime/.../domain/workflow/NodeTypeEnum.java）
  * @see docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md §9.1
@@ -112,7 +113,7 @@ public enum AdminNodeTypes {
 	/** 应用组件节点；仅在资源目录列出应用组件时才可选。 */
 	COMPONENT("AppComponent");
 
-	/** Planner 可选的 18 个类型码；成员取自设计文档 §9.1，顺序按本模块自己的顺序（与枚举声明顺序不同）。 */
+	/** Planner 可选的 18 个类型码；成员取自设计文档 §9.1，顺序取自计划 3·任务 1 的 Interfaces 清单（与枚举声明顺序不同）。 */
 	private static final List<String> PLANNER_VOCABULARY = List.of("Start", "Input", "Output", "End", "LLM", "Retrieval",
 			"Script", "Judge", "Classifier", "Iterator", "Parallel", "VariableAssign", "VariableHandle", "API", "Plugin",
 			"MCP", "ParameterExtractor", "AppComponent");
@@ -225,7 +226,8 @@ public enum AdminNodeTypes {
 	}
 
 	/**
-	 * Planner 可选的类型码清单（18 个）；成员是设计文档 §9.1 的 18 个，顺序按本模块自己的顺序（§9.1 只定成员，不定次序）。
+	 * Planner 可选的类型码清单（18 个）；成员是设计文档 §9.1 的 18 个。顺序取自计划 3·任务 1 的 Interfaces 清单，既不是 §9.1
+	 * 的书写顺序，也不是枚举常量的声明顺序（见类注释），并由测试冻结。
 	 * @return 类型码列表
 	 */
 	public static List<String> plannerVocabulary() {
