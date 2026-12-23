@@ -86,4 +86,13 @@ class AdminBranchHandlesTest {
 		return (Map<String, Object>) node.get("data");
 	}
 
+
+	/** 没有 data / 没有 data.type 的节点同样按"未知类型"处理：声明键为空，不抛 NPE。 */
+	@Test
+	void nodesWithoutDataTypeDeclareNoKeysInsteadOfThrowing() {
+		assertTrue(AdminBranchHandles.declaredKeys(Map.of("id", "x")).isEmpty());
+		assertTrue(AdminBranchHandles.declaredKeys(Map.of("id", "x", "data", Map.of())).isEmpty());
+		assertFalse(AdminBranchHandles.isPlainFailBranch(Map.of("id", "x")));
+	}
 }
+

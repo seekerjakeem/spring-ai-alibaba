@@ -197,7 +197,10 @@ public final class AdminOutputDeclarations {
 
 	@SuppressWarnings("unchecked")
 	private static String typeOf(Map<String, Object> node) {
-		return string(((Map<String, Object>) mapOf(node.get("data"))).get("type"));
+		// 没有 data 或 data 里没有 type 的节点在这里按"未知类型"处理：返回空串而不是 null，
+		// 这样下面按类型分派的 switch 里没有任何分支会命中，等同于"什么都不声明"，而不是抛 NPE。
+		String type = string(((Map<String, Object>) mapOf(node.get("data"))).get("type"));
+		return type == null ? "" : type;
 	}
 
 	@SuppressWarnings("unchecked")

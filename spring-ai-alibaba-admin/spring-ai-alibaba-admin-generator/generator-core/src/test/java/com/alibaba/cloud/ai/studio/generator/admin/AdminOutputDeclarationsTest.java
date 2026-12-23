@@ -145,4 +145,20 @@ class AdminOutputDeclarationsTest {
 		}
 	}
 
+
+	/** 没有 data、或 data 里没有 type 的节点：什么都不声明，而不是抛 NPE（内部形状之外也要稳）。 */
+	@Test
+	void nodesWithoutDataTypeDeclareNothingInsteadOfThrowing() {
+		assertFalse(AdminOutputDeclarations.declares(Map.of("id", "x"), "x"));
+		assertFalse(AdminOutputDeclarations.declares(Map.of("id", "x", "data", Map.of()), "x"));
+		assertNull(AdminOutputDeclarations.soleDeclaredVariable(Map.of("id", "x")));
+	}
+	/** 别名解析要求目标自身可声明：LLM 之外的类型拿不到 "output"（这条钉住那道 guard，别只测 LLM）。 */
+	@Test
+	void aliasesOnlyResolveWhenTheTargetIsDeclarable() {
+		assertNull(AdminOutputDeclarations.aliasedOutput(node(10005L, "Script_Ylz6"), "text"));
+		assertNull(AdminOutputDeclarations.aliasedOutput(node(10018L, "Judge_zMrH"), "result"));
+		assertNull(AdminOutputDeclarations.aliasedOutput(node(10020L, "LLM_9V8G"), "nope"));
+	}
 }
+
