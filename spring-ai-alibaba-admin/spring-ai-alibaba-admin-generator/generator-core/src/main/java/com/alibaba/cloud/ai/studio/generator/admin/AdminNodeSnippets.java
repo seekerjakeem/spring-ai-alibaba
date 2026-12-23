@@ -740,11 +740,14 @@ public final class AdminNodeSnippets {
 				lowercase). Anything else, e.g. HEAD, is rejected by the publisher.
 				- node_param.authorization.auth_type is NoAuth, ApiKeyAuth or BearerAuth. NoAuth needs no \
 				auth_config. BearerAuth reads auth_config.value (the token); ApiKeyAuth reads auth_config.key and \
-				auth_config.value, with auth_config.add_to set to exactly Header (the default when omitted) or \
-				QueryParams; any other add_to value adds no credential. \
-				With BearerAuth or ApiKeyAuth, a missing auth_config makes the node fail at run time. No check \
-				rejects a misspelt field name: a misspelt auth_type acts as NoAuth, a misspelt key or value sends \
-				no usable credential, and a misspelt add_to falls back to Header.
+				auth_config.value, with auth_config.add_to set to exactly Header (the default when omitted or \
+				blank) or QueryParams; any other non-blank add_to value adds no credential. With BearerAuth or \
+				ApiKeyAuth, a missing auth_config makes the node fail at run time. No check rejects a misspelt \
+				field name: a misspelt auth_type acts as NoAuth, a misspelt key or value sends no usable \
+				credential, and a misspelt add_to falls back to Header. Keep node_param.headers and \
+				node_param.params present as lists, even when empty: BearerAuth and header-mode ApiKeyAuth add \
+				to headers, query-mode ApiKeyAuth adds to params, and when the list a mode adds to is missing \
+				the node fails at run time.
 				- node_param.url must not be a placeholder such as https://example.com or <your-domain>: replace any \
 				placeholder with a reference to a Start variable, e.g. ${Start_a1b2.endpoint}.
 				- output_type is json or primitive: with json declare the response keys in output_params; with \
