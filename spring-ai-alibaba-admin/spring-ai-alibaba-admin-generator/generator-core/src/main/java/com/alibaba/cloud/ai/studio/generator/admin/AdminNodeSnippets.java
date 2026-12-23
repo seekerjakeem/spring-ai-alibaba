@@ -673,10 +673,12 @@ public final class AdminNodeSnippets {
 				  "group" picks one value per group and its output keys are the groups group_name values.
 				- template_content is a text template that interpolates other nodes with ${node_id.key}.
 				- json_params entries are {key, value_from, type, value}; groups entries are {group_id, group_name, \
-				output_type, variables: [{id, value_from, type, value}]}.
+				output_type, variables: [{id, value_from, type, value}]}. The runner ignores an id.
 				- Set node_param.group_strategy to "firstNotNull" or "lastNotNull" (only meaningful in group mode). \
 				The strategy acts within each group, across that group's variables: firstNotNull takes the first \
-				non-null variable, lastNotNull the last non-null one. Every group always yields its own group_name key.
+				non-null variable, lastNotNull the last non-null one. Each group is evaluated on its own: it yields \
+				its group_name as an output key only when at least one of its variables resolves to a non-null \
+				value; a group whose variables all resolve to null yields no key.
 				- Keep input_params empty: no mode reads them.
 
 				""" + commonRules();
@@ -688,8 +690,9 @@ public final class AdminNodeSnippets {
 	 */
 	private static String variableAssignRules() {
 		return """
-				- node_param.inputs is a list of assignments; each entry is left, right (and an id). left is the \
-				assignment target, right the new value.
+				- node_param.inputs is a list of assignments; each entry is {id, left, right}. left is the \
+				assignment target and right the new value; id is a short string, different for each entry, that \
+				the admin UI uses to tell rows apart (the runner ignores it).
 				- The target is usually a conversation variable: node_param.inputs[i].left.value is ${conversation.<key>}. The \
 				key you write must be declared in the plan's conversation_variables.
 				- Spell value_from on both left and right: "refer" for another node's output \
@@ -735,8 +738,11 @@ public final class AdminNodeSnippets {
 		return """
 				- node_param.method must be one of get, post, put, delete, patch (matched case-insensitively; write \
 				lowercase). Anything else, e.g. HEAD, is rejected by the publisher.
-				- node_param.authorization.auth_type is NoAuth, ApiKeyAuth or BearerAuth; with ApiKeyAuth or BearerAuth also \
-				fill authorization.auth_config, otherwise the node fails at run time.
+				- node_param.authorization.auth_type is NoAuth, ApiKeyAuth or BearerAuth. NoAuth needs no \
+				auth_config. BearerAuth reads auth_config.value (the token); ApiKeyAuth reads auth_config.key and \
+				auth_config.value, with auth_config.add_to set to Header (the default when omitted) or QueryParams. \
+				Without auth_config the node fails at run time; a misspelt field name is not rejected, the request \
+				simply goes out with a null token.
 				- node_param.url must not be a placeholder such as https://example.com or <your-domain>: replace any \
 				placeholder with a reference to a Start variable, e.g. ${Start_a1b2.endpoint}.
 				- output_type is json or primitive: with json declare the response keys in output_params; with \
@@ -769,8 +775,9 @@ public final class AdminNodeSnippets {
 				- node_param.short_memory is {enabled: false} unless a multi-turn conversation is really needed; \
 				node_param.stream_switch is false.
 				- Output depends on type: basic always returns the single key output; workflow with output_type json \
-				returns the component's own result keys (plus a non-referenceable outputStream); workflow with \
-				output_type text returns output. Declare those keys in output_params and reference them as ${node_id.<key>}.
+				returns the component's own result keys plus an internal key outputStream (the raw streamed text): \
+				declare and reference the component's keys, never outputStream; workflow with output_type text \
+				returns output. Declare those keys in output_params and reference them as ${node_id.<key>}.
 				- This node checks only the base input rule.
 
 				""" + commonRules();
@@ -784,8 +791,8 @@ public final class AdminNodeSnippets {
 				- output_params declares the fields to collect from the user, each with key, type and desc.
 				- Use it only when the user explicitly asks for mid-run information gathering; otherwise do not add one.
 				- Leave node_param as an empty object: Input takes no node_param keys.
-				- This node has no publish rule of its own; if the user does not answer within the run's input timeout, \
-				the node fails.
+				- This node has no publish rule of its own; if the user does not answer within the server's input \
+				timeout (5 minutes by default), the node fails.
 
 				""" + commonRules();
 	}

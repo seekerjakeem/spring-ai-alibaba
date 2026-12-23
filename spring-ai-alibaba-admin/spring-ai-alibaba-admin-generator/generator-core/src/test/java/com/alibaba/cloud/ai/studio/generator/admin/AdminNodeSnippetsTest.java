@@ -335,31 +335,71 @@ class AdminNodeSnippetsTest {
 		node.fieldNames().forEachRemaining(names::add);
 		return names;
 	}
-
-
 	/**
-	 * 任务 10 审查发现的两句与 admin 源码相悖的规则（"整个对象经 ext 引用"、"firstNotNull 取第一个有值的分组"）
-	 * 以及随之改正的几处措辞。按源码钉住，不让它们退回原来的说法。
+	 * 任务 10 审查发现的两句与 admin 源码相悖的规则（"整个对象经 ext 引用"、"firstNotNull 取第一个有值的分组"）、
+	 * 随之改正的几处措辞，以及修复复审指出的过头说法（"每个分组都会产出自己的键"）。
+	 * <p>
+	 * 每条都钉<b>整句</b>并配反向断言。修复复审实测过：只查片段在不在时，把句子改回错误说法、甚至改成与原意
+	 * 相反（"fill authorization.auth_config only for NoAuth"、"there is no input timeout at all"）都照样能过。
+	 * 文本块里的反斜杠续行渲染后是单个空格，所以这里断言的是{@code rules(...)} 渲染后的文本。
 	 */
 	@Test
 	void rulesCorrectedAgainstTheProcessorSourceStayCorrected() {
+		// VariableHandle：策略作用在每个分组内部（:130-133 的 break 在分组循环里）；put 在 valueFromContext != null
+		// 里面（:128-129），所以变量全解析为 null 的分组不产出键
 		String vh = AdminNodeSnippets.rules("VariableHandle");
-		assertTrue(vh.contains("within each group, across that group's variables"), vh);
-		assertTrue(vh.contains("first non-null variable"), vh);
+		assertTrue(vh.contains("(only meaningful in group mode). The strategy acts within each group, across that group's "
+				+ "variables: firstNotNull takes the first non-null variable, lastNotNull the last non-null one."), vh);
+		assertTrue(vh.contains("Each group is evaluated on its own: it yields its group_name as an output key only when at "
+				+ "least one of its variables resolves to a non-null value; a group whose variables all resolve to null "
+				+ "yields no key."), vh);
+		assertTrue(vh.contains("variables: [{id, value_from, type, value}]}. The runner ignores an id."), vh);
+		assertTrue(vh.contains("- Keep input_params empty: no mode reads them."), vh);
 		assertFalse(vh.contains("first group"), vh);
-		assertTrue(vh.contains("groups entries are {group_id, group_name, output_type"), vh);
+		assertFalse(vh.contains("template mode"), vh);
+		assertFalse(vh.contains("lastNotNull also"), vh);
+		assertFalse(vh.contains("always yields"), vh);
+		assertFalse(vh.contains("reads only input_params"), vh);
+
+		// ParameterExtractor：输出就是模型那段 JSON（:200-201），没有任何 ext 键
 		String pe = AdminNodeSnippets.rules("ParameterExtractor");
+		assertTrue(pe.contains("There is no other output key."), pe);
 		assertFalse(pe.contains("via ext"), pe);
-		assertTrue(pe.contains("There is no other output key"), pe);
+		assertFalse(pe.contains("whole object"), pe);
+		assertFalse(pe.contains("${node_id.}"), pe);
+
+		// VariableAssign：Pair 只有 left / right（:198-206）；id 是 admin 前端按行识别用的（VariableAssign/panel.tsx:134/170/201）
 		String va = AdminNodeSnippets.rules("VariableAssign");
-		assertTrue(va.contains("node_param.inputs[i].left.value"), va);
+		assertTrue(va.contains("each entry is {id, left, right}."), va);
+		assertTrue(va.contains("id is a short string, different for each entry, that the admin UI uses to tell rows apart "
+				+ "(the runner ignores it)."), va);
+		assertTrue(va.contains("node_param.inputs[i].left.value is ${conversation.<key>}"), va);
+		assertFalse(va.contains("node_param.left.value"), va);
+		assertFalse(va.contains("and an id"), va);
+
+		// API：BearerAuth 读 value（:179）；ApiKeyAuth 读 add_to（缺省 Header，:189-190）、key 与 value；auth_config 缺失即空指针
 		String api = AdminNodeSnippets.rules("API");
-		assertTrue(api.contains("fill authorization.auth_config"), api);
-		assertTrue(api.contains("must carry a non-null value"), api);
+		assertTrue(api.contains("NoAuth needs no auth_config. BearerAuth reads auth_config.value (the token); ApiKeyAuth "
+				+ "reads auth_config.key and auth_config.value, with auth_config.add_to set to Header (the default when "
+				+ "omitted) or QueryParams. Without auth_config the node fails at run time"), api);
+		assertTrue(api.contains("- Every params / headers entry must carry a non-null value."), api);
+		assertFalse(api.contains("only for NoAuth"), api);
+		assertFalse(api.contains("null entries are skipped"), api);
+
+		// AppComponent：outputStream 是引擎放进去的一个普通键（:148），声明并引用它在两侧校验里都过得去，所以只能叮嘱
 		String ac = AdminNodeSnippets.rules("AppComponent");
-		assertTrue(ac.contains("basic always returns the single key output"), ac);
-		assertTrue(ac.contains("outputStream"), ac);
-		assertTrue(AdminNodeSnippets.rules("Input").contains("input timeout"));
+		assertTrue(ac.contains("Output depends on type: basic always returns the single key output; workflow with "
+				+ "output_type json returns the component's own result keys plus an internal key outputStream (the raw "
+				+ "streamed text): declare and reference the component's keys, never outputStream; workflow with "
+				+ "output_type text returns output."), ac);
+		assertFalse(ac.contains("non-referenceable"), ac);
+		assertFalse(ac.contains("plus a referenceable"), ac);
+
+		// Input：超时是服务端的 CommonConfig.inputTimeout（5 分钟，:53），不是某一次运行自己的设置
+		String input = AdminNodeSnippets.rules("Input");
+		assertTrue(input.contains("- This node has no publish rule of its own; if the user does not answer within the "
+				+ "server's input timeout (5 minutes by default), the node fails."), input);
+		assertFalse(input.contains("run's input timeout"), input);
+		assertFalse(input.contains("waiting forever"), input);
 	}
 }
-
