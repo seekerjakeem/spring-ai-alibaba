@@ -20,7 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * {@link AdminNodeSnippets}：六类基础/输出节点的 builder 速查片段。
+ * {@link AdminNodeSnippets}：基础/输出类与控制流节点的 builder 速查片段。
  *
  * <p>
  * 每条速查片段都过两道关：示例 JSON 是严格 JSON 且只含 {@code input_params} / {@code output_params} /
@@ -29,18 +29,34 @@ import org.junit.jupiter.params.provider.MethodSource;
  * （运行时不认识的键会被静默忽略，等于用户的配置丢了）。规则正文必须写全计划 §3 的硬规则。
  *
  * <p>
- * 期望值取自计划 3·任务 8。
+ * 期望值取自计划 3·任务 8（六类基础/输出）与任务 9（Judge / Classifier / Iterator / Parallel 四类控制流）：
+ * 四个参数化用例各跑 {@code basicTypes()} ∪ {@code controlFlowTypes()} 共 10 类，控制流的 Judge / Classifier
+ * 出边在用例里按 {@link AdminBranchHandles} 连上。
  */
 class AdminNodeSnippetsTest {
 
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 
+	/** admin {@code JudgeOperator} 的 17 个算子拼写（规则正文与示例须逐个覆盖）。 */
+	private static final List<String> JUDGE_OPERATORS = List.of("equals", "notEquals", "isNull", "isNotNull", "greater",
+			"greaterAndEqual", "less", "lessAndEqual", "isTrue", "isFalse", "lengthEquals", "lengthGreater",
+			"lengthGreaterAndEqual", "lengthLess", "lengthLessAndEqual", "contains", "notContains");
+
 	static Stream<String> basicTypes() {
 		return Stream.of("Start", "LLM", "Retrieval", "Script", "End", "Output");
 	}
 
+	static Stream<String> controlFlowTypes() {
+		return Stream.of("Judge", "Classifier", "Iterator", "Parallel");
+	}
+
+	/** 任务 8 的六类 + 任务 9 的四类：四个参数化用例统一跑这 10 类。 */
+	static Stream<String> allTypes() {
+		return Stream.concat(basicTypes(), controlFlowTypes());
+	}
+
 	@ParameterizedTest
-	@MethodSource("basicTypes")
+	@MethodSource("allTypes")
 	void exampleIsStrictJsonWithOnlyTheThreeConfigKeys(String type) throws Exception {
 		JsonNode example = MAPPER.readTree(AdminNodeSnippets.exampleConfig(type));
 		assertEquals(List.of("input_params", "output_params", "node_param"), fieldNames(example));
@@ -54,26 +70,36 @@ class AdminNodeSnippetsTest {
 	}
 
 	@ParameterizedTest
-	@MethodSource("basicTypes")
+	@MethodSource("allTypes")
 	void examplePassesTheAdminPublishChecks(String type) throws Exception {
 		Map<String, Object> node = wrap(type, AdminNodeSnippets.exampleConfig(type));
-		List<Map<String, Object>> edges = "End".equals(type) ? List.of()
-				: List.of(edge(nodeId(type), "End_a1b2"));
+		List<Map<String, Object>> edges = "End".equals(type) ? List.of() : outgoingEdges(node);
 		assertTrue(AdminNodeChecks.check(node, edges).isEmpty(),
 				() -> type + ": " + AdminNodeChecks.check(node, edges));
 		assertTrue(AdminNodeChecks.unknownNodeParamKeys(type, nodeParam(node)).isEmpty(), type);
 		assertFalse(nodeParam(node).containsKey("block"), type);
+		if ("Judge".equals(type)) {
+			// Judge 的每个声明分支都要有出边，否则报 "no subsequent nodes" / "does not have a subsequent node"。
+			// 注：任务简报/计划要求对 Judge 与 Classifier 都做这条断言，但镜像与源码一致——只有
+			// JudgeExecuteProcessor 检查分支出边，ClassifierExecuteProcessor 不检查（它只做输入检查 +
+			// model_config + conditions[].subject）。故此处只对 Judge 断言，Classifier 不连边时本就无错可断。
+			List<String> errors = AdminNodeChecks.check(node, List.of());
+			assertFalse(errors.isEmpty(), type);
+			String joined = String.join("\n", errors);
+			assertTrue(joined.contains("no subsequent nodes") || joined.contains("does not have a subsequent node"),
+					() -> type + ": " + joined);
+		}
 	}
 
 	@ParameterizedTest
-	@MethodSource("basicTypes")
+	@MethodSource("allTypes")
 	void everyInputParamCarriesAnExplicitValueFrom(String type) throws Exception {
 		JsonNode example = MAPPER.readTree(AdminNodeSnippets.exampleConfig(type));
 		walkInputParams(example.get("node_param"), p -> assertTrue(p.hasNonNull("value_from"), type + " " + p));
 	}
 
 	@ParameterizedTest
-	@MethodSource("basicTypes")
+	@MethodSource("allTypes")
 	void rulesStateTheHardRules(String type) {
 		String rules = AdminNodeSnippets.rules(type);
 		assertTrue(rules.contains("${"), type); // 引用写法
@@ -92,6 +118,18 @@ class AdminNodeSnippetsTest {
 					rules.contains("text_template") && rules.contains("json_params") && rules.contains("output_type"));
 			case "Output" -> assertTrue(rules.contains("successor")); // Output 之后必须有后继节点
 			case "Start" -> assertTrue(rules.contains("output_params") && rules.contains("Array<String>"));
+			case "Judge" -> {
+				assertTrue(rules.contains("\"default\"")); // 必须含 default 分支
+				assertTrue(rules.contains("source_handle")); // HANDLE CONTRACT
+				assertTrue(rules.contains("17")); // 必须提到 17 个算子
+				for (String op : JUDGE_OPERATORS) {
+					assertTrue(rules.contains(op), op);
+				}
+			}
+			case "Classifier" -> assertTrue(rules.contains("conditions[0]") && rules.contains("default")
+					&& rules.contains("subject"));
+			case "Iterator" -> assertTrue(rules.contains("${") && rules.contains("index"));
+			case "Parallel" -> assertTrue(rules.contains("concurrent_size"));
 			default -> fail("unexpected type " + type);
 		}
 	}
@@ -109,6 +147,21 @@ class AdminNodeSnippetsTest {
 	void unknownTypesAreRejected() {
 		assertThrows(IllegalArgumentException.class, () -> AdminNodeSnippets.exampleConfig("AppCustom"));
 		assertThrows(IllegalArgumentException.class, () -> AdminNodeSnippets.rules("IteratorStart")); // 生成器拥有的标记类型没有片段
+	}
+
+	@Test
+	void branchSnippetsCarryTheHandleContract() {
+		String judge = AdminNodeSnippets.rules("Judge");
+		String classifier = AdminNodeSnippets.rules("Classifier");
+		assertTrue(judge.contains("\"default\"") && judge.contains("source_handle") && judge.contains("17")); // 必须提到 17 个算子
+		for (String op : JUDGE_OPERATORS) {
+			assertTrue(judge.contains(op), op);
+		}
+		assertTrue(classifier.contains("conditions[0]") && classifier.contains("default")
+				&& classifier.contains("subject"));
+		assertTrue(AdminNodeSnippets.rules("Iterator").contains("${")
+				&& AdminNodeSnippets.rules("Iterator").contains("index"));
+		assertTrue(AdminNodeSnippets.rules("Parallel").contains("concurrent_size"));
 	}
 
 	/** 节点的 id 约定：{@code <Type>_a1b2}。 */
@@ -138,6 +191,62 @@ class AdminNodeSnippetsTest {
 		edge.put("sourceHandle", source);
 		edge.put("targetHandle", target);
 		return edge;
+	}
+
+	/**
+	 * 节点的出边：分支类型（Judge / Classifier）按 {@link AdminBranchHandles#declaredKeys} 逐个声明键连一条边，
+	 * handle 用 {@link AdminBranchHandles#qualify}（{@code Judge_a1b2_condition1} / {@code Judge_a1b2_default}）；
+	 * 非分支类型只连一条默认出边。
+	 */
+	private static List<Map<String, Object>> outgoingEdges(Map<String, Object> node) {
+		String nodeId = (String) node.get("id");
+		AdminNodeTypes type = AdminNodeTypes.fromCode(stringOf(dataOf(node).get("type"))).orElseThrow();
+		if (!type.branchNode()) {
+			return List.of(edge(nodeId, "End_a1b2"));
+		}
+		List<Map<String, Object>> edges = new ArrayList<>();
+		for (String key : declaredKeys(node)) {
+			Map<String, Object> e = edge(nodeId, "End_a1b2");
+			e.put("sourceHandle", AdminBranchHandles.qualify(nodeId, key));
+			edges.add(e);
+		}
+		return edges;
+	}
+
+	/** 分支节点声明的键（Judge 读 {@code branches}，Classifier 读 {@code conditions}）；非分支节点返回空表。 */
+	@SuppressWarnings("unchecked")
+	private static List<String> declaredKeys(Map<String, Object> node) {
+		Map<String, Object> nodeParam = nodeParam(node);
+		String type = stringOf(dataOf(node).get("type"));
+		Object entries = "Judge".equals(type) ? nodeParam.get("branches") : nodeParam.get("conditions");
+		if (!(entries instanceof List<?> list)) {
+			return List.of();
+		}
+		List<String> keys = new ArrayList<>();
+		for (Object item : list) {
+			if (item instanceof Map<?, ?> entry) {
+				String id = stringOf(((Map<String, Object>) entry).get("id"));
+				if (id != null && !id.isEmpty() && !"default".equals(id)) {
+					keys.add(id);
+				}
+			}
+		}
+		for (Object item : list) {
+			if (item instanceof Map<?, ?> entry && "default".equals(stringOf(((Map<String, Object>) entry).get("id")))) {
+				keys.add("default");
+				break;
+			}
+		}
+		return keys;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> dataOf(Map<String, Object> node) {
+		return (Map<String, Object>) node.get("data");
+	}
+
+	private static String stringOf(Object value) {
+		return value instanceof String text ? text : null;
 	}
 
 	/** 节点的 {@code data.node_param}。 */
