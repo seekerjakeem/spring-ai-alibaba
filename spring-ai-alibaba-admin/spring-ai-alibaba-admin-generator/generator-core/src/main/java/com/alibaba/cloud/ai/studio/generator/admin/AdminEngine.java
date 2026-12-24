@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -28,6 +29,7 @@ import java.util.function.Predicate;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import com.alibaba.cloud.ai.studio.generator.generator.ErrorCode;
 import com.alibaba.cloud.ai.studio.generator.generator.GenerateError;
 import com.alibaba.cloud.ai.studio.generator.generator.ModelSelection;
 import com.alibaba.cloud.ai.studio.generator.generator.engine.WorkflowEngine;
@@ -65,6 +67,9 @@ public final class AdminEngine implements WorkflowEngine {
 
 	/** 容器类型的错误短语（"是 Iterator 或 Parallel"）。 */
 	private static final String CONTAINER_PHRASE = "an Iterator or Parallel";
+
+	/** admin 里"兜底分支"的分支 id（{@code AdminBranchHandles.DEFAULT_BRANCH_ID}，Java:88）。 */
+	private static final String DEFAULT_BRANCH_ID = "default";
 
 	/** 分配键位时不计入"未用"的键：失败臂不在"剩余键"的消元里算数。 */
 	private static final Set<String> UNCOUNTED_KEYS = Set.of(AdminBranchHandles.FAIL_KEY);
@@ -332,8 +337,7 @@ public final class AdminEngine implements WorkflowEngine {
 
 	@Override
 	public List<String> shapeProblems(Map<String, Object> node) {
-		// 任务 7 补全（形状关）
-		return List.of();
+		return AdminNodeShape.shapeProblems(node);
 	}
 
 	@Override
@@ -397,8 +401,196 @@ public final class AdminEngine implements WorkflowEngine {
 
 	@Override
 	public List<GenerateError> extraStructuralChecks(Map<String, Object> graph, ValidationContext ctx) {
-		// 任务 7 补全
-		return List.of();
+		List<GenerateError> errors = new ArrayList<>();
+		List<Map<String, Object>> nodes = listOfMaps(graph == null ? null : graph.get("nodes"));
+		List<Map<String, Object>> edges = listOfMaps(graph == null ? null : graph.get("edges"));
+
+		// 1. 每个非终止节点至少一条出边。
+		Set<String> sources = new LinkedHashSet<>();
+		for (Map<String, Object> edge : edges) {
+			if (edge.get("source") instanceof String source) {
+				sources.add(source);
+			}
+		}
+		for (Map<String, Object> node : nodes) {
+			String nodeId = stringOrEmpty(node.get("id"));
+			if (nodeId.isEmpty() || sources.contains(nodeId)) {
+				continue;
+			}
+			AdminNodeTypes type = AdminNodeTypes.fromCode(typeOf(node)).orElse(null);
+			if (type != null && type.terminal()) {
+				continue;
+			}
+			errors.add(GenerateError.of(ErrorCode.MISSING_SUCCESSOR, "Node '" + nodeId + "' has no successor node",
+					nodeId));
+		}
+
+		// 2. 顶层的 End 必须恰好一个（容器里的 IteratorEnd / ParallelEnd 不算）。
+		int topLevelEnds = 0;
+		for (Map<String, Object> node : nodes) {
+			boolean topLevel = !(node.get("parentId") instanceof String parent) || parent.isEmpty();
+			if (topLevel && AdminNodeTypes.END.code().equals(typeOf(node))) {
+				topLevelEnds++;
+			}
+		}
+		if (topLevelEnds > 1) {
+			errors.add(GenerateError.of(ErrorCode.MULTIPLE_TERMINAL,
+					"Workflow must have exactly one top-level 'End' node (found " + topLevelEnds + ")"));
+		}
+
+		// 3. 节点 id 形状。
+		for (Map<String, Object> node : nodes) {
+			String nodeId = stringOrEmpty(node.get("id"));
+			String type = typeOf(node);
+			if (!AdminIdScheme.isValid(nodeId, type)) {
+				errors.add(GenerateError.of(ErrorCode.INVALID_NODE_ID,
+						"Node id '" + nodeId + "' of type " + type + " does not match '{Type}_[A-Za-z0-9]{4}'",
+						nodeId.isEmpty() ? null : nodeId));
+			}
+		}
+
+		// 4. Judge / Classifier 必须有 default 分支。
+		for (Map<String, Object> node : nodes) {
+			if (!AdminNodeTypes.fromCode(typeOf(node)).map(AdminNodeTypes::branchNode).orElse(false)) {
+				continue;
+			}
+			List<String> keys = declaredBranchKeys(node);
+			// 兜底分支的键是键空间里的 "default"（AdminBranchHandles 的 DEFAULT_BRANCH_ID，Java:88），
+			// 不是 DEFAULT_KEY（那是"默认 handle"= "source"）——两者不是一回事。
+			if (!keys.contains(DEFAULT_BRANCH_ID)) {
+				errors.add(GenerateError.of(ErrorCode.MISSING_DEFAULT_BRANCH, "Node '"
+						+ stringOrEmpty(node.get("id")) + "' has no default branch; add a branch with id \"default\"",
+						stringOrEmpty(node.get("id"))));
+			}
+		}
+
+		// 5. 每个已声明的分支键（不含 fail）至少一条出边。
+		for (Map<String, Object> node : nodes) {
+			String nodeId = stringOrEmpty(node.get("id"));
+			List<String> keys = declaredBranchKeys(node);
+			if (keys.isEmpty()) {
+				continue;
+			}
+			Set<String> used = new LinkedHashSet<>();
+			for (Map<String, Object> edge : edges) {
+				if (!nodeId.equals(edge.get("source"))) {
+					continue;
+				}
+				used.add(edgeKey(edge.get("sourceHandle") instanceof String handle ? handle : null, nodeId));
+			}
+			for (String key : keys) {
+				if (AdminBranchHandles.FAIL_KEY.equals(key) || used.contains(key)) {
+					continue;
+				}
+				errors.add(GenerateError.of(ErrorCode.UNWIRED_BRANCH,
+						"Branch '" + key + "' of node '" + nodeId + "' has no outgoing edge", nodeId));
+			}
+		}
+
+		// 6. 容器边界：一条边的两端必须同属一个容器（都非空且相同），跨容器或"一端在容器内、一端在顶层"都报。
+		Map<String, String> parentOf = new LinkedHashMap<>();
+		for (Map<String, Object> node : nodes) {
+			String nodeId = stringOrEmpty(node.get("id"));
+			Object parent = node.get("parentId");
+			parentOf.put(nodeId, parent instanceof String text ? text : "");
+		}
+		for (Map<String, Object> edge : edges) {
+			Object source = edge.get("source");
+			Object target = edge.get("target");
+			if (!(source instanceof String sourceId) || !(target instanceof String targetId)) {
+				continue;
+			}
+			String sourceParent = parentOf.getOrDefault(sourceId, "");
+			String targetParent = parentOf.getOrDefault(targetId, "");
+			if (sourceParent.equals(targetParent) || targetParent.isEmpty()) {
+				continue;
+			}
+			errors.add(GenerateError.of(ErrorCode.INVALID_CONTAINER,
+					"Edge " + sourceId + " -> " + targetId + " crosses the boundary of container '" + targetParent
+							+ "'",
+					sourceId));
+		}
+
+		// 7. 目录类检查：只在调用方接了目录时做（ctx 为 null 或某一项为 null = 不查该项）。
+		if (ctx != null) {
+			errors.addAll(catalogueChecks(nodes, ctx));
+		}
+
+		// 8. 发布校验镜像（形状有问题的节点跳过——形状关已经报过，先修形状）。
+		for (Map<String, Object> node : nodes) {
+			String nodeId = stringOrEmpty(node.get("id"));
+			List<String> problems = shapeProblems(node);
+			if (problems != null && !problems.isEmpty()) {
+				continue;
+			}
+			List<String> mirror = new ArrayList<>(AdminNodeChecks.check(node, edges));
+			mirror.addAll(AdminNodeChecks.unknownNodeParamKeys(typeOf(node),
+					mapOf(dataOf(node).get("node_param"))));
+			mirror.removeIf(Objects::isNull);
+			if (!mirror.isEmpty()) {
+				errors.add(GenerateError.of(ErrorCode.INVALID_SCHEMA, String.join("\n", mirror),
+						nodeId.isEmpty() ? null : nodeId));
+			}
+		}
+		return errors;
+	}
+
+	/** 目录类检查：知识库 id、模型键（{@code provider/model_id}）必须在调用方给的可用集合里。 */
+	private static List<GenerateError> catalogueChecks(List<Map<String, Object>> nodes, ValidationContext ctx) {
+		List<GenerateError> errors = new ArrayList<>();
+		for (Map<String, Object> node : nodes) {
+			String nodeId = stringOrEmpty(node.get("id"));
+			Map<String, Object> nodeParam = mapOf(dataOf(node).get("node_param"));
+			if (ctx.knowledgeBaseIds() != null && nodeParam.get("knowledge_base_ids") instanceof List<?> ids) {
+				for (Object id : ids) {
+					if (id instanceof String text && !ctx.knowledgeBaseIds().contains(text)) {
+						errors.add(GenerateError.of(ErrorCode.UNKNOWN_RESOURCE,
+								text + " is not in the resource catalogue", nodeId));
+					}
+				}
+			}
+			if (ctx.modelKeys() != null && nodeParam.get("model_config") instanceof Map<?, ?> modelConfig) {
+				Object provider = modelConfig.get("provider");
+				Object modelId = modelConfig.get("model_id");
+				if (provider instanceof String providerText && modelId instanceof String modelText
+						&& !ctx.modelKeys().contains(providerText + "/" + modelText)) {
+					errors.add(GenerateError.of(ErrorCode.UNKNOWN_RESOURCE,
+							providerText + "/" + modelText + " is not in the resource catalogue", nodeId));
+				}
+			}
+		}
+		return errors;
+	}
+
+	private static String typeOf(Map<String, Object> node) {
+		Object type = dataOf(node).get("type");
+		return type instanceof String text ? text : "";
+	}
+
+	private static Map<String, Object> dataOf(Map<String, Object> node) {
+		return mapOf(node.get("data"));
+	}
+
+	private static String stringOrEmpty(Object value) {
+		return value instanceof String text ? text : "";
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> mapOf(Object value) {
+		return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Map<String, Object>> listOfMaps(Object value) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		if (value instanceof List<?> list) {
+			for (Object item : list) {
+				if (item instanceof Map<?, ?> map) {
+					out.add((Map<String, Object>) map);
+				}
+			}
+		}
+		return out;
 	}
 
 	@Override

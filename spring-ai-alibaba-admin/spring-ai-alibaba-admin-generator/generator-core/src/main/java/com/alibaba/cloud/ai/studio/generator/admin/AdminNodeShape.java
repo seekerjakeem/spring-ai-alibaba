@@ -74,6 +74,83 @@ final class AdminNodeShape {
 	}
 
 	/**
+	 * 节点 {@code data.node_param} 的<b>形状</b>问题（数组里出现非对象元素、容器类型写错）——逐条带路径的文案，
+	 * 空列表 = 没问题。集中一处、由结构校验的第 0 步调用（用户 2026-12-23 定）。
+	 *
+	 * <p>
+	 * 形状表量自 admin 各处理器里的嵌套 {@code NodeParam} 类（{@code .../workflow/processor/impl/<X>ExecuteProcessor}），
+	 * 键名取字段上的 {@code @JsonProperty}（运行时键是 snake_case）。表里只收两类：
+	 * <ul>
+	 * <li><b>必须是对象</b>：类型是类（不是 {@code Map}/{@code Object} 就是类）的字段——写成数组或标量会让
+	 * admin 解析抛异常。{@code API.body} 是 {@code Map}，同样按对象算。</li>
+	 * <li><b>每个元素必须是对象</b>：元素类型是类的 {@code List} 字段。{@code Retrieval.knowledge_base_ids}
+	 * 是<b>字符串</b>数组（空元素是空串、不是 {@code null}，admin 也不崩），<b>不在本表</b>。</li>
+	 * </ul>
+	 *
+	 * <p>
+	 * 只判形状：标量类型写错（如 {@code output_type: 5}）不归这里管（Jackson 会做标量强制，规则类已按"缺失"
+	 * 处理）；缺失的键也不是形状问题（那是规则类的事）。类型不在表里（未知类型）时不做形状检查。
+	 * @param node 内部形状的节点
+	 * @return 逐条问题文案，按表里的固定键序
+	 */
+	static List<String> shapeProblems(Map<String, Object> node) {
+		List<String> problems = new ArrayList<>();
+		String nodeType = typeOf(node);
+		Map<String, Object> nodeParam = mapOf(mapOf(node.get("data")).get("node_param"));
+		if (nodeParam.isEmpty()) {
+			return problems;
+		}
+		for (String key : OBJECT_KEYS.getOrDefault(nodeType, List.of())) {
+			Object value = nodeParam.get(key);
+			if (value != null && !(value instanceof Map)) {
+				problems.add("node_param." + key + ": expected an object, found " + describe(value));
+			}
+		}
+		for (String key : OBJECT_ARRAY_KEYS.getOrDefault(nodeType, List.of())) {
+			Object value = nodeParam.get(key);
+			if (!(value instanceof List<?> list)) {
+				continue;
+			}
+			for (int i = 0; i < list.size(); i++) {
+				Object item = list.get(i);
+				// null 也是形状问题：admin 解析得过去、随后空指针（计划 3 边界第 12 条）
+				if (!(item instanceof Map)) {
+					problems.add("node_param." + key + "[" + i + "]: expected an object, found " + describe(item));
+				}
+			}
+		}
+		return problems;
+	}
+
+	/** 形状文案里"实际拿到了什么"的短名。 */
+	private static String describe(Object value) {
+		if (value == null) {
+			return "null";
+		}
+		return value.getClass().getSimpleName();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> mapOf(Object value) {
+		return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
+	}
+
+	/** {@code NodeParam} 里类型是类的字段：值必须是对象（JSON 对象）。 */
+	private static final Map<String, List<String>> OBJECT_KEYS = Map.of(
+			"API", List.of("authorization", "timeout", "retry_config", "try_catch_config", "body"),
+			"LLM", List.of("model_config", "retry_config", "try_catch_config", "short_memory"),
+			"Classifier", List.of("model_config", "short_memory"), "ParameterExtractor",
+			List.of("model_config", "short_memory"), "Retrieval", List.of("short_memory"), "AppComponent",
+			List.of("short_memory"), "Iterator", List.of("block"), "Parallel", List.of("block"));
+
+	/** {@code NodeParam} 里元素类型是类的 {@code List} 字段：每个元素必须是对象。 */
+	private static final Map<String, List<String>> OBJECT_ARRAY_KEYS = Map.of("API", List.of("headers", "params"),
+			"End", List.of("json_params"), "Judge", List.of("branches"), "Classifier", List.of("conditions"),
+			"ParameterExtractor", List.of("extract_params"), "Script", List.of("script_params"), "Iterator",
+			List.of("variable_parameters", "terminations"), "VariableAssign", List.of("inputs"), "VariableHandle",
+			List.of("json_params", "groups"));
+
+	/**
 	 * 合成一个容器标记节点：{@code {type: "custom", parentId, position, width, data: {...}}}。
 	 *
 	 * <p>
