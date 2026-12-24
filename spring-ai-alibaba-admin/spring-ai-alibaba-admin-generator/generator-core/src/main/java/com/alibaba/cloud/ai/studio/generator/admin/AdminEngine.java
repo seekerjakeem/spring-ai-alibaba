@@ -596,16 +596,7 @@ public final class AdminEngine implements WorkflowEngine {
 
 	@Override
 	public Map<String, Object> serialize(Map<String, Object> graph) {
-		// 任务 8 换成 admin 的配置形状；本任务先给一份深拷贝
-		if (graph == null) {
-			return null;
-		}
-		try {
-			return MAPPER.readValue(MAPPER.writeValueAsBytes(graph), MAP_TYPE);
-		}
-		catch (java.io.IOException e) {
-			throw new IllegalStateException("failed to copy the graph", e);
-		}
+		return AdminNodeShape.serialize(graph);
 	}
 
 	// —— 内部小工具

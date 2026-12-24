@@ -151,6 +151,175 @@ final class AdminNodeShape {
 			List.of("json_params", "groups"));
 
 	/**
+	 * 内部形状 → admin 的最终形状（进 {@code application_version.config} 的那份）。
+	 *
+	 * <p>
+	 * 顶层节点 = 没有 {@code parentId} 的节点，按出现顺序输出；键序 {@code id, name, type, desc(仅非空), config,
+	 * position, width(有则写), height(有则写)}，其中 {@code config = {input_params, output_params, node_param}}。
+	 * 容器（{@link AdminNodeTypes#container()}）把子节点收进 {@code node_param.block.nodes}（每个子节点末尾多一个
+	 * {@code parent_id}），把两端都在该容器内的边收进 {@code node_param.block.edges}。边键序
+	 * {@code id, source, target, source_handle, target_handle}；{@code global_config} 原样输出。
+	 * @param graph 内部形状的图
+	 * @return admin 最终形状；入参 {@code null} 时返回 {@code null}
+	 */
+	static Map<String, Object> serialize(Map<String, Object> graph) {
+		if (graph == null) {
+			return null;
+		}
+		List<Map<String, Object>> nodes = listOfMaps(graph.get("nodes"));
+		List<Map<String, Object>> edges = listOfMaps(graph.get("edges"));
+
+		Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
+		for (Map<String, Object> node : nodes) {
+			if (node.get("id") instanceof String id && !id.isEmpty()) {
+				byId.put(id, node);
+			}
+		}
+		// 每个容器收自己的子节点与内部边
+		Map<String, List<Map<String, Object>>> childrenOf = new LinkedHashMap<>();
+		for (Map<String, Object> node : nodes) {
+			if (node.get("parentId") instanceof String parent && !parent.isEmpty()
+					&& AdminNodeTypes.fromCode(typeOf(byId.get(parent))).map(AdminNodeTypes::container).orElse(false)) {
+				childrenOf.computeIfAbsent(parent, key -> new ArrayList<>()).add(node);
+			}
+		}
+		Map<String, List<Map<String, Object>>> innerEdgesOf = new LinkedHashMap<>();
+		for (Map<String, Object> edge : edges) {
+			Object source = edge.get("source");
+			Object target = edge.get("target");
+			if (!(source instanceof String sourceId) || !(target instanceof String targetId)) {
+				continue;
+			}
+			String sourceParent = parentIdOf(byId.get(sourceId));
+			String targetParent = parentIdOf(byId.get(targetId));
+			if (!sourceParent.isEmpty() && sourceParent.equals(targetParent)) {
+				innerEdgesOf.computeIfAbsent(sourceParent, key -> new ArrayList<>()).add(edge);
+			}
+		}
+
+		List<Map<String, Object>> outNodes = new ArrayList<>();
+		List<Map<String, Object>> outEdges = new ArrayList<>();
+		for (Map<String, Object> node : nodes) {
+			if (!parentIdOf(node).isEmpty()) {
+				continue; // 子节点收在容器的 block 里
+			}
+			boolean container = AdminNodeTypes.fromCode(typeOf(node)).map(AdminNodeTypes::container).orElse(false);
+			Map<String, Object> out = node(node, null);
+			if (container) {
+				Map<String, Object> nodeParam = mapOf(dataOf(node).get("node_param"));
+				Map<String, Object> block = new LinkedHashMap<>();
+				List<Map<String, Object>> blockNodes = new ArrayList<>();
+				String containerId = stringOrEmpty(node.get("id"));
+				for (Map<String, Object> child : childrenOf.getOrDefault(containerId, List.of())) {
+					blockNodes.add(node(child, containerId));
+				}
+				block.put("nodes", blockNodes);
+				block.put("edges", edges(innerEdgesOf.getOrDefault(stringOrEmpty(node.get("id")), List.of())));
+				Map<String, Object> newParam = new LinkedHashMap<>(nodeParam);
+				newParam.put("block", block);
+				((Map<String, Object>) out.get("config")).put("node_param", newParam);
+			}
+			outNodes.add(out);
+		}
+		for (Map<String, Object> edge : edges) {
+			Object source = edge.get("source");
+			Object target = edge.get("target");
+			if (!(source instanceof String sourceId) || !(target instanceof String targetId)) {
+				continue;
+			}
+			// 顶层边 = 两端都不是容器子节点
+			if (!parentIdOf(byId.get(sourceId)).isEmpty() || !parentIdOf(byId.get(targetId)).isEmpty()) {
+				continue;
+			}
+			outEdges.add(edge(edge));
+		}
+
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("nodes", outNodes);
+		out.put("edges", outEdges);
+		out.put("global_config", graph.get("global_config"));
+		return out;
+	}
+
+	/**
+	 * 内部节点 → admin 最终形状的节点。键序<b>量自数据库里的样例</b>（88 个节点全部量过）：
+	 * {@code id, name[, parent_id][, desc(仅非空)], config, position[, width][, height], type}——
+	 * {@code type} 在末尾，{@code desc} 88 个节点一个都没有（样例里缺这个键）。容器子节点的
+	 * {@code parent_id} 紧跟在 {@code name} 之后。
+	 */
+	private static Map<String, Object> node(Map<String, Object> node, String parentId) {
+		Map<String, Object> data = dataOf(node);
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("id", node.get("id"));
+		out.put("name", data.get("title"));
+		if (parentId != null && !parentId.isEmpty()) {
+			out.put("parent_id", parentId);
+		}
+		Object desc = data.get("desc");
+		if (desc instanceof String text && !text.isEmpty()) {
+			out.put("desc", text);
+		}
+		Map<String, Object> config = new LinkedHashMap<>();
+		config.put("input_params", data.get("input_params"));
+		config.put("output_params", data.get("output_params"));
+		config.put("node_param", data.get("node_param"));
+		out.put("config", config);
+		out.put("position", node.get("position"));
+		if (node.containsKey("width")) {
+			out.put("width", node.get("width"));
+		}
+		if (node.containsKey("height")) {
+			out.put("height", node.get("height"));
+		}
+		out.put("type", data.get("type"));
+		return out;
+	}
+
+	/** 内部边 → admin 最终形状的边（键序固定，handle 换成下划线键名）。 */
+	private static Map<String, Object> edge(Map<String, Object> edge) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("id", edge.get("id"));
+		out.put("source", edge.get("source"));
+		out.put("target", edge.get("target"));
+		out.put("source_handle", edge.get("sourceHandle"));
+		out.put("target_handle", edge.get("targetHandle"));
+		return out;
+	}
+
+	private static List<Map<String, Object>> edges(List<Map<String, Object>> edges) {
+		List<Map<String, Object>> out = new ArrayList<>(edges.size());
+		for (Map<String, Object> edge : edges) {
+			out.add(edge(edge));
+		}
+		return out;
+	}
+
+	private static String parentIdOf(Map<String, Object> node) {
+		if (node == null) {
+			return "";
+		}
+		Object parent = node.get("parentId");
+		return parent instanceof String text && !text.isEmpty() ? text : "";
+	}
+
+	private static String stringOrEmpty(Object value) {
+		return value instanceof String text ? text : "";
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Map<String, Object>> listOfMaps(Object value) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		if (value instanceof List<?> list) {
+			for (Object item : list) {
+				if (item instanceof Map<?, ?> map) {
+					out.add((Map<String, Object>) map);
+				}
+			}
+		}
+		return out;
+	}
+
+	/**
 	 * 合成一个容器标记节点：{@code {type: "custom", parentId, position, width, data: {...}}}。
 	 *
 	 * <p>

@@ -129,13 +129,13 @@ class AdminEngineTest {
 		assertTrue(engine.toolIdentityProblems(Graphs.node("LLM_a1b2", "LLM", "{}"), Set.of()).isEmpty());
 	}
 
-	@Test void scaffoldedHooksAreEmptyForNow() {
+	@Test void shapeProblemsAreRealNow() {
+		// 任务 7 补全之后：{@code input_params} 不是形状表里的字段（那是规则类的事），所以这里仍然没有形状问题；
+		// 真正的形状问题（对象数组里出现非对象元素）由 StructureValidatorTest 的 Admin 组钉住。
 		Map<String, Object> graph = Graphs.graph(List.of(), List.of());
-		assertTrue(engine.extraStructuralChecks(graph, null).isEmpty()); // 任务 7 补全
-		// 任务 7 补全：形状关
+		assertTrue(engine.extraStructuralChecks(graph, null).isEmpty());
 		assertTrue(engine.shapeProblems(
 				Json.readMap("{\"id\":\"LLM_x\",\"data\":{\"type\":\"LLM\",\"input_params\":[\"abc\"]}}")).isEmpty());
-		assertEquals(graph, engine.serialize(graph)); // 任务 8 补全
 	}
 
 	/** 控制者补充 A 的钉子：失败臂键是引擎事实，admin 的答案是计划 3 键方案里的 {@code FAIL_KEY}。 */

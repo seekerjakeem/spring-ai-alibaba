@@ -98,6 +98,26 @@ final class AdminSnapshots {
 		return graph;
 	}
 
+	/**
+	 * 读样例并转成<b>完整的</b>内部形状（{@code {nodes, edges, global_config}}）。
+	 *
+	 * <p>
+	 * 与 {@link #load(long)} 的区别只有一处：{@code load} 不带 {@code global_config}（计划 3 的测试只需要节点与边），
+	 * 而后处理与序列化的黄金测试要拿 {@code global_config} 做深比较（计划 4a·任务 8）。
+	 * @param versionId 样例版本号
+	 * @return 内部形状的图
+	 */
+	static Map<String, Object> loadGraph(long versionId) {
+		Map<String, Object> graph = new LinkedHashMap<>(load(versionId));
+		graph.put("global_config", read(snapshotPath(versionId)).get("global_config"));
+		return graph;
+	}
+
+	/** 样例文件的原样内容（admin 的最终形状），供黄金测试逐字段比对。 */
+	static Map<String, Object> raw(long versionId) {
+		return read(snapshotPath(versionId));
+	}
+
 	/** 取图的节点列表（内部形状）。 */
 	@SuppressWarnings("unchecked")
 	static List<Map<String, Object>> nodes(Map<String, Object> graph) {
