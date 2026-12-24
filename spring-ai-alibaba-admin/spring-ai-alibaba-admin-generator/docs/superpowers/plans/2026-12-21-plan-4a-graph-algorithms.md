@@ -21,6 +21,13 @@
 
 **前置:** 计划 1、2、3 已完成。
 
+> **量事实的产物（2026-12-24；写任务说明前先看这里，不要凭记忆）**——三个只读助手把计划里的引用、上游测试与期望值逐条量过一遍，
+> 事实表在 `/tmp/saagen-4a/`（临时目录，仓库外，重启可能丢；里面引用与期望值都以它们为准，有冲突时回源复核）：
+> - `task1-facts.md`（56 KB，A–H 节）：plan 3 规则类的签名、`GenerateError`/`ErrorCode`/`PyRepr`、Dify `_label_from_variable` 实跑、`node1` 的 CRC 后缀、布局常数的出处、任务 1 每条期望值的核对。**任务 1 已按它的结论改进计划并交付（`855fc4bc8`）。**
+> - `task23-analysis.md`（48 KB，0 与 D–I 节，精简版）与完整的 `task23-facts.md`（177 KB，另含 A–C 的逐函数引用与上游测试逐条定位）：任务 2、3 用。
+> - `task456-essentials.md`（84 KB，头部 + 任务 4/5/6 三节 + 未验证与脚本清单）与完整的 `task456-facts.md`（258 KB，另含四个附录）：任务 4、5、6 用。任务 4–6 那一批里 **“任务 4–6 不存在的类”之类的头部结论已过时**（`WorkflowEngine`/`AdminEngine`/`Json`/`Graphs` 已随 `855fc4bc8` 落地），用之前先看它的 “Corrections” 一节。
+> - 每个任务开工前：先读对应事实表，再逐条回源核对，然后才写任务说明。
+
 ## Global Constraints
 
 - **图的内部形状**（全程不变）：`{"nodes": [...], "edges": [...], "global_config": {...}}`；节点 `{id, type, position, parentId?, width?, height?, data: {type, title, desc, selected, input_params, output_params, node_param}}`；边 `{id, source, sourceHandle, target, targetHandle}`。容器子节点平铺、带 `parentId`。
