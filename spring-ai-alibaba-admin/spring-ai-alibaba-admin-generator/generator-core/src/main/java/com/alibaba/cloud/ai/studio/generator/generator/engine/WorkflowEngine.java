@@ -297,6 +297,18 @@ public interface WorkflowEngine {
 	Set<String> uncountedUnusedKeys();
 
 	/**
+	 * 本引擎的失败分支臂在声明键空间里的键。
+	 *
+	 * <p>
+	 * 设了失败分支策略的节点会因这个策略多声明一条失败臂，这条臂的键名属于引擎自己的词表：修复算法在判断
+	 * "失败臂是否尚未接线"时要拿它与声明键、已占用键比对（与 {@link #uncountedUnusedKeys()} 一起决定具名
+	 * 未知边能不能消元），键名本身不得写进泛型代码。
+	 * @return 失败分支臂的声明键
+	 * @see graph_normalizers.py:774（repair_branch_edge_handles 里的 fail_branch_unwired）
+	 */
+	String failBranchHandle();
+
+	/**
 	 * 把边上的原始 handle 折回键空间里的裸键。
 	 *
 	 * <p>

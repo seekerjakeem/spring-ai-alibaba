@@ -424,6 +424,15 @@ class DifyEngineTest {
 		assertEquals("node1_2", engine.sanitizeNodeId(node("node-1", mapOf("type", "llm")), new HashSet<>(Set.of("node1"))));
 	}
 
+	/**
+	 * 控制者补充 A 的钉子：失败臂键是 Dify 内联在 graph_normalizers.py:774 的字面量，它同时是
+	 * {@code _UNCOUNTED_UNUSED_HANDLES} 的成员（:524，那一面由 uncountedUnusedKeys 钉）。
+	 */
+	@Test
+	void failBranchHandleIsTheDifyFailArmKey() {
+		assertEquals("fail-branch", engine.failBranchHandle());
+	}
+
 	/** 上游 _INVENTED_STRUCTURED_OUTPUT_NAMES（test_runner.py:5960-5966）。 */
 	private static List<String> inventedNames() {
 		return List.of("__structured_output__", "__structured_output", "structured_output", "output", "result");

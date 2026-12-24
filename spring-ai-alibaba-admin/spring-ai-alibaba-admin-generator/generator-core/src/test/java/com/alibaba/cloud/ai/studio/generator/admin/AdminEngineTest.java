@@ -137,4 +137,9 @@ class AdminEngineTest {
 				Json.readMap("{\"id\":\"LLM_x\",\"data\":{\"type\":\"LLM\",\"input_params\":[\"abc\"]}}")).isEmpty());
 		assertEquals(graph, engine.serialize(graph)); // 任务 8 补全
 	}
+
+	/** 控制者补充 A 的钉子：失败臂键是引擎事实，admin 的答案是计划 3 键方案里的 {@code FAIL_KEY}。 */
+	@Test void failBranchHandleIsTheAdminFailKey() {
+		assertEquals("fail", engine.failBranchHandle());
+	}
 }

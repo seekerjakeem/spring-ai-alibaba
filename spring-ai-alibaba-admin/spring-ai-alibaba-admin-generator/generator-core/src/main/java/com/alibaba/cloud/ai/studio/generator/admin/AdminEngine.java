@@ -287,6 +287,12 @@ public final class AdminEngine implements WorkflowEngine {
 		return UNCOUNTED_KEYS;
 	}
 
+	/** 失败臂键来自计划 3 的键方案（AdminBranchHandles.java:82 {@code FAIL_KEY}，控制者补充 A）。 */
+	@Override
+	public String failBranchHandle() {
+		return AdminBranchHandles.FAIL_KEY;
+	}
+
 	@Override
 	public String edgeKey(String rawSourceHandle, String sourceId) {
 		if (rawSourceHandle == null || rawSourceHandle.isEmpty()

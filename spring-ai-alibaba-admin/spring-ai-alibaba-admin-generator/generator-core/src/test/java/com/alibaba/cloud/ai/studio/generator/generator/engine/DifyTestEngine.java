@@ -939,6 +939,15 @@ public final class DifyTestEngine implements WorkflowEngine {
 	}
 
 	/**
+	 * graph_normalizers.py:774 在修复算法里内联的失败臂键名；它同时是 {@code _UNCOUNTED_UNUSED_HANDLES} 的
+	 * 成员（:524，那一面已由 {@link #uncountedUnusedKeys()} 表达），这里只回答键名本身（控制者补充 A）。
+	 */
+	@Override
+	public String failBranchHandle() {
+		return "fail-branch";
+	}
+
+	/**
 	 * graph_normalizers.py:545-552 {@code _effective_handle}：只有 {@code null} 变 "source"，空串原样保留——
 	 * 与 admin 引擎"null / 空串 / 节点 id 都算默认"的宽规则<b>不同</b>（控制者补充 A·G10）。sourceId 在 Dify 的
 	 * 规则里不参与（admin 的"节点 id 即默认 handle"约定才用它）。
