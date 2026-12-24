@@ -190,6 +190,49 @@ class BranchHandleRepairTest {
 			assertEquals("false", edges.get(2).get("sourceHandle"));
 		}
 
+		/**
+		 * 评审补钉（M1/M2 的覆盖缺口）：同一节点上具名未知边与默认 handle 未知边<b>并存</b>时，第二遍的
+		 * {@code defaulted.isEmpty()}（:777）与第三遍的 {@code named.isEmpty()}（:786）都不成立，两条消元规则
+		 * 都必须让路，两条未知边一起原样返回。上游测试没有这种混合形状（要么全默认、要么单条具名）。夹具与
+		 * 断言逐字来自真实 Python 实测（repair_branch_edge_handles）：unresolved 恰两条——"whatever" 在前
+		 * （存原始值）、缺键在后（handle 为 None，且键修复后仍缺席），声明的 "true" 边不动。
+		 */
+		@Test
+		void test_a_named_unknown_and_a_default_unknown_together_stay_unresolved() {
+			List<Map<String, Object>> edges = new ArrayList<>(List.of(Graphs.edge("branch", "a", "true"),
+					Graphs.edge("branch", "b", "whatever"), Graphs.edge("branch", "c", null)));
+			List<Map<String, Object>> unresolved = BranchHandleRepair.repair(List.of(ifElseNode()), edges, dify);
+			assertEquals("true", edges.get(0).get("sourceHandle"));
+			assertEquals(2, unresolved.size());
+			assertEquals("b", unresolved.get(0).get("target"));
+			assertEquals("whatever", unresolved.get(0).get("handle"));
+			assertEquals(List.of("true", "false"), unresolved.get(0).get("declared"));
+			assertEquals("c", unresolved.get(1).get("target"));
+			assertNull(unresolved.get(1).get("handle"));
+			assertFalse(edges.get(2).containsKey("sourceHandle"));
+		}
+
+		/**
+		 * 评审补钉（M3 的覆盖缺口——套件里没有任何测到词干路的输入）：canon 短于 {@code _MIN_STEM}（:465）的
+		 * handle 不得靠前缀认领声明键（"no" 不得吞掉 "nothing"）。夹具用 question-classifier——if-else 的
+		 * ELSE 别名表里有 "no"（:456-458），会按别名直接命中而根本到不了词干分支（实测同输入 if-else 时
+		 * {@code names.get("no") == "false"}）；分类器的别名只来自类名（:638-641），类名 Alpha/Beta 给不出
+		 * "no"，也无精确命中，只剩词干路可走。实测 Dify：_MIN_STEM=3 时原样未解析；同输入把 _MIN_STEM 改 1
+		 * 即翻成 "nothing"——本钉子拦的就是这一翻。
+		 */
+		@Test
+		void test_a_handle_shorter_than_the_min_stem_never_matches_by_prefix() {
+			Map<String, Object> node = Graphs.node("qc", "question-classifier",
+					"{\"classes\":[{\"id\":\"nothing\",\"name\":\"Alpha\"},{\"id\":\"1\",\"name\":\"Beta\"}]}");
+			List<Map<String, Object>> edges = new ArrayList<>(List.of(Graphs.edge("qc", "b", "no")));
+			List<Map<String, Object>> unresolved = BranchHandleRepair.repair(List.of(node), edges, dify);
+			assertEquals(1, unresolved.size());
+			assertEquals("b", unresolved.get(0).get("target"));
+			assertEquals("no", unresolved.get(0).get("handle"));
+			assertEquals(List.of("nothing", "1"), unresolved.get(0).get("declared"));
+			assertEquals("no", edges.get(0).get("sourceHandle"));
+		}
+
 	}
 
 	/** 计划的六条 admin 测试（照计划写，事实表 §3.3 逐条给了产生规则并实跑证实）。 */
