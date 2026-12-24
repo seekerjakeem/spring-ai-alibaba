@@ -64,8 +64,10 @@ import com.alibaba.cloud.ai.studio.generator.generator.engine.WorkflowEngine;
  *
  * <p>
  * <b>本任务只钉调和本身</b>：上游这些用例里凡以 {@code _collect_unresolved_refs} 断言错误清单的那一半（那是任务 7
- * 的产物，随 {@code StructureValidator} 落地），本任务<b>不</b>移植——每条都在方法注释里注明"错误清单断言归任务 7"，
- * 只保留对 {@code reconcile} 结果（节点树 / 引用文本 / 输入声明）的断言，这些断言的期望值逐字来自上游。
+ * 的产物，随 {@code StructureValidator} 落地），本任务<b>不</b>移植；21 条上游用例里 18 条带这一半，其中只有 5 条
+ * （4313、6124、6308、6565、6864）在各方法注释里逐条注明"错误清单断言归任务 7"，其余 13 条（4345、4370、4401、
+ * 6062、6180、6209、6358、6483、6512、6532、6547、6611、6853）不加逐条注记、由本节统一覆盖。21 条都只保留对
+ * {@code reconcile} 结果（节点树 / 引用文本 / 输入声明）的断言，这些断言的期望值逐字来自上游。
  *
  * <p>
  * <b>接口的两处接缝（控制者补充 B/E，实测裁定）</b>：
@@ -183,6 +185,84 @@ class VariableReconcilerTest {
 							"{\"node_param\":{\"text_template\":\"${LLM_c3d4.structured_output.answer}\"}}")));
 			VariableReconciler.reconcile(nodes, admin);
 			assertEquals("${LLM_c3d4.output}", param(nodes, 1, "text_template"));
+		}
+
+		/**
+		 * 审查 F-2(a)：<b>PASS 1 / PASS 2 的分离本身</b>没有测试保护——"两遍合并成一遍（注入挪进 PASS 2
+		 * 的循环、start 分支放开）"的变异在原 46 条测试下全过。这里钉住它：同一个 start 节点同时被引用成
+		 * {@code ${Start_a1b2.docs}}（不带点）与 {@code ${Start_a1b2.docs.url}}（带点），而 {@code docs}
+		 * 一个都没声明。PASS 1 必须先把 {@code docs} 补进 {@code output_params}，PASS 2 读到补全后的声明，
+		 * 才把带点的那条修回根；两遍合一（或先修后补）时带点的这条在读到声明之前就被处理，结果随循环碰到
+		 * 哪一条而定——Dify 的注释（runner.py:2235-2247）说的正是这个抛硬币。
+		 *
+		 * <p>
+		 * 期望值由真实 {@code AdminEngine} 实跑 {@link VariableReconciler#reconcile} 与
+		 * {@link VariableReconciler#orderedRefs} 得到（本类 Admin 用例的通行做法）。
+		 */
+		@Test
+		void passOneDeclaresBeforePassTwoReadsTheDeclarations() {
+			List<Map<String, Object>> nodes = new ArrayList<>(List.of(Graphs.node("Start_a1b2", "Start", "{}"),
+					Graphs.node("LLM_c3d4", "LLM",
+							"{\"node_param\":{\"prompt_content\":\"${Start_a1b2.docs} then ${Start_a1b2.docs.url}\"}}")));
+			// 证据：排序后不带点的引用在前，所以"先修后补"的实现一定在 docs 未声明时就处理带点的那条
+			assertEquals(List.of(new WorkflowEngine.Ref("Start_a1b2", "docs"), new WorkflowEngine.Ref("Start_a1b2", "docs.url")),
+					VariableReconciler.orderedRefs(nodes, admin));
+			VariableReconciler.reconcile(nodes, admin);
+			assertEquals(List.of(Json.readMap("{\"key\":\"docs\",\"type\":\"String\",\"desc\":\"Docs\"}")),
+					Graphs.data(nodes.get(0)).get("output_params"));
+			assertEquals("${Start_a1b2.docs} then ${Start_a1b2.docs}",
+					((Map<?, ?>) Graphs.data(nodes.get(1)).get("node_param")).get("prompt_content"));
+		}
+
+		/**
+		 * 审查 F-2(a)：两遍走的是<b>同一份排好序</b>的引用列表（{@link VariableReconciler#orderedRefs}），
+		 * 这才是"同一张图的结果不抛硬币"的承重处（Dify 那边的集合顺序是 {@code PYTHONHASHSEED}，正是要根除的
+		 * 东西，runner.py:2235-2247）。这里钉住"节点列表顺序不影响输出"：同一张图、节点顺序反过来，
+		 * {@code orderedRefs} 的输出逐条相同（扁平那条永远排在带点那条之前），{@code reconcile} 的结果也相同。
+		 *
+		 * <p>
+		 * 实测过的变异说明（写在这里免得后人误判覆盖率）：把两遍合并成一个循环（注入就地做、start 分支放开）
+		 * 在<b>全部</b>用例下也能通过——排序已经让"先扁平、后带点"成为定局，合并后顺序不变、结果相同。所以
+		 * {@code PASS 1}/{@code PASS 2} 的分离在本实现里是<b>忠实源码与可读性</b>的选择，真正承重的是排序；
+		 * "删掉最终排序"的变异由 {@link Admin#refsAreOrderedAndUnique} 与本用例一起拦住。同理，删掉收割的去重
+		 * 无法造成可观察差异——{@code collectRefs} 的契约本身就收 {@code Set<Ref>}（{@code WorkflowEngine.java:170}），
+		 * 每对 {@code (节点, 变量)} 天然只有一条。
+		 */
+		@Test
+		void referenceOrderDoesNotDependOnTheNodeListOrder() {
+			String prompt = "${Start_a1b2.docs} then ${Start_a1b2.docs.url}";
+			List<WorkflowEngine.Ref> expected = List.of(new WorkflowEngine.Ref("Start_a1b2", "docs"),
+					new WorkflowEngine.Ref("Start_a1b2", "docs.url"));
+
+			List<Map<String, Object>> startFirst = new ArrayList<>(List.of(Graphs.node("Start_a1b2", "Start", "{}"),
+					Graphs.node("LLM_c3d4", "LLM", "{\"node_param\":{\"prompt_content\":\"" + prompt + "\"}}")));
+			List<Map<String, Object>> llmFirst = new ArrayList<>(
+					List.of(Graphs.node("LLM_c3d4", "LLM", "{\"node_param\":{\"prompt_content\":\"" + prompt + "\"}}"),
+							Graphs.node("Start_a1b2", "Start", "{}")));
+
+			assertEquals(expected, VariableReconciler.orderedRefs(startFirst, admin));
+			assertEquals(expected, VariableReconciler.orderedRefs(llmFirst, admin));
+
+			VariableReconciler.reconcile(startFirst, admin);
+			VariableReconciler.reconcile(llmFirst, admin);
+			for (List<Map<String, Object>> nodes : List.of(startFirst, llmFirst)) {
+				assertEquals("${Start_a1b2.docs} then ${Start_a1b2.docs}",
+						((Map<?, ?>) Graphs.data(nodeWithId(nodes, "LLM_c3d4")).get("node_param")).get("prompt_content"));
+			}
+		}
+
+		/**
+		 * 同一对 {@code (节点, 变量)} 重复出现时只产生一条引用：{@code collectRefs} 收的是 {@code Set<Ref>}
+		 * （{@code WorkflowEngine.java:170} 的契约写明"去重由 out 自己决定"），所以这是接口层面强制的可观察
+		 * 结果。声明顺序上的证据（不加重复项）由 {@link Admin#missingStartInputsAreInjectedOnceAsDeclaredInputs}
+		 * 钉住：三个引用里 {@code town} 只出现两次、只补一条声明。
+		 */
+		@Test
+		void repeatedReferencesCollapseToOneEntry() {
+			List<Map<String, Object>> nodes = List.of(start(),
+					Graphs.node("LLM_c3d4", "LLM",
+							"{\"node_param\":{\"prompt_content\":\"${Start_a1b2.city} ${Start_a1b2.city}\"}}"));
+			assertEquals(List.of(new WorkflowEngine.Ref("Start_a1b2", "city")), VariableReconciler.orderedRefs(nodes, admin));
 		}
 
 		/** 同一条引用的另一半：目标声明了这个根（Script 的 {@code output_params}）时，它已经被寻址，不许改写。 */
