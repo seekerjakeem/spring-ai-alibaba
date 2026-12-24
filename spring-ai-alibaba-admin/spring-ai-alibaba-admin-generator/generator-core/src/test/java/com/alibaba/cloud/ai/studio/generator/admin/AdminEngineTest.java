@@ -101,6 +101,11 @@ class AdminEngineTest {
 		assertEquals(List.of("true", "default"), engine.declaredBranchKeys(Graphs.node("Judge_x", "Judge",
 				"{\"node_param\":{\"branches\":[{\"id\":\"default\"},{\"id\":\"true\"}],"
 						+ "\"try_catch_config\":{\"strategy\":\"failBranch\"}}}")));
+		// 闸门的另一半：未知类型（admin 有意不收的 AppCustom）一样不声明 fail
+		Map<String, Object> unknownNode = Graphs.node("AppCustom_x1", "AppCustom", fail);
+		assertEquals(List.of("source"), engine.declaredBranchKeys(unknownNode));
+		assertFalse(engine.isPlainFailBranch(unknownNode));
+		assertFalse(engine.nameAliases(unknownNode, List.of("source")).containsValue("fail"));
 	}
 
 	@Test void startVariablesAreInjectedAsDeclaredInputs() {
