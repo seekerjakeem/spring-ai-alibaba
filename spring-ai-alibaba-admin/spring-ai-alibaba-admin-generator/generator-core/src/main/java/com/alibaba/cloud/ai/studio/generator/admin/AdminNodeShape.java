@@ -1,0 +1,253 @@
+/*
+ * Copyright 2024-2026 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.alibaba.cloud.ai.studio.generator.admin;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * admin 侧节点与边的画布形状（生成器侧的静态规则，无状态；包内可见）。
+ *
+ * <p>
+ * {@link AdminEngine} 的形状方法全部委托到这里。形状分两部分：<b>前五项包装默认值</b>是 Dify 的
+ * {@code _fill_node_defaults}（{@code runner.py:3247-3262}：{@code type}、{@code data}、
+ * {@code data.title} / {@code desc} / {@code selected}）；其余（{@code input_params} / {@code output_params} /
+ * {@code node_param}、整数坐标、宽高与容器尺寸）是 admin 自己的形状，来自设计稿 §9.5 与前端 {@code spark-flow}，
+ * <b>不是</b> Dify 的——Dify 的包装默认值是 width 244、height 100、浮点坐标，另带
+ * {@code positionAbsolute} / {@code sourcePosition} / {@code targetPosition} 与子节点的 {@code zIndex} /
+ * {@code extent}，admin 的内部形状一概不要。
+ *
+ * <p>
+ * <b>数值必须是 {@link Integer}</b>：{@code position} / {@code width} / {@code height} 的值的 Java 类型由
+ * Jackson 决定——它把小整数字面量读成 {@code Integer}，所以流水线在这三处也存 {@code Integer}；
+ * 存成 {@code Double} 或 {@code Long} 会让"按值比较"的断言失败（{@code Integer} 与 {@code Double} 不相等）。
+ *
+ * @see runner.py:3247-3268 _fill_node_defaults / _fill_edge_defaults
+ * @see docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md §9.5
+ */
+final class AdminNodeShape {
+
+	/** 标记节点的宽度（前端"小号"节点的尺寸）。 */
+	private static final int MARKER_WIDTH = 200;
+
+	/** 普通节点（含容器子节点）的宽度。 */
+	private static final int NODE_WIDTH = 320;
+
+	/** 容器的高度（画布显示用；前端另有一个 400 的下限）。 */
+	private static final int CONTAINER_HEIGHT = 400;
+
+	/** 容器宽度公式的基准项：{@code 375 + 430 × n + 260}。 */
+	private static final int CONTAINER_WIDTH_BASE = 375;
+
+	/** 容器宽度公式的留白项（{@code 子节点留白 60 + 结束标记宽 200}）。 */
+	private static final int CONTAINER_WIDTH_PADDING = 260;
+
+	/** 起始标记的相对位置。 */
+	private static final int START_X = 50;
+
+	/** 结束标记与子节点槽位的 y 坐标（与起始标记同高）。 */
+	private static final int SLOT_Y = 152;
+
+	/** 结束标记与子节点槽位的基准 x。 */
+	private static final int SLOT_X_BASE = 375;
+
+	/** 结束标记与子节点槽位的步长（一个子节点 / 一个标记占一格）。 */
+	private static final int SLOT_STEP = 430;
+
+	private AdminNodeShape() {
+	}
+
+	/**
+	 * 合成一个容器标记节点：{@code {type: "custom", parentId, position, width, data: {...}}}。
+	 *
+	 * <p>
+	 * 起始标记固定在 {@code (50, 152)}；结束标记在 {@code (375 + 430 × n, 152)}，{@code n} 是容器的真实子节点数
+	 * （结束标记排在所有子节点之后）。<b>不写 {@code id}</b>——由调用方经 {@code markerNodeId} 补上。
+	 * @param containerId 容器节点的 id
+	 * @param markerType 标记类型码
+	 * @param realChildCount 容器的真实子节点数
+	 * @return 新建的标记节点
+	 * @see docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md §9.5
+	 */
+	static Map<String, Object> newMarkerNode(String containerId, String markerType, int realChildCount) {
+		Map<String, Object> node = new LinkedHashMap<>();
+		node.put("type", "custom");
+		node.put("parentId", containerId);
+		boolean start = isStartMarker(markerType);
+		node.put("position", position(start ? START_X : SLOT_X_BASE + SLOT_STEP * realChildCount, SLOT_Y));
+		node.put("width", MARKER_WIDTH);
+		Map<String, Object> data = new LinkedHashMap<>();
+		data.put("type", markerType);
+		data.put("title", "");
+		data.put("desc", "");
+		data.put("selected", false);
+		data.put("input_params", new ArrayList<>());
+		data.put("output_params", new ArrayList<>());
+		data.put("node_param", new LinkedHashMap<>());
+		node.put("data", data);
+		return node;
+	}
+
+	/**
+	 * 给容器子节点盖章：<b>覆盖</b> {@code parentId} 与槽位 {@code position = (375 + 430 × childIndex, 152)}。
+	 *
+	 * <p>
+	 * 是"盖章"不是"补缺"：子节点的位置由生成器决定（设计稿 §9.5 的"第 i 个子节点"槽位），
+	 * 所以已有的位置会被覆盖——与 {@link #fillNodeDefaults} 的"已有的值一律不动"相反。
+	 * @param child 子节点
+	 * @param parentId 容器节点的 id
+	 * @param parentType 容器类型码（保留参数，便于日后按容器类型分出不同槽位）
+	 * @param childIndex 子节点在容器内的序号（从 0 起）
+	 * @see docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md §9.5
+	 */
+	static void stampContainerChild(Map<String, Object> child, String parentId, String parentType, int childIndex) {
+		child.put("parentId", parentId);
+		child.put("position", position(SLOT_X_BASE + SLOT_STEP * childIndex, SLOT_Y));
+	}
+
+	/**
+	 * 补节点上缺失的包装层默认值（<b>原地修改</b>；已有的值一律不动）。
+	 *
+	 * <p>
+	 * 前五项来自 Dify：{@code type} 缺失补 {@code "custom"}；{@code data} 缺失补空映射；
+	 * {@code data.title} 缺失补节点 id（id 缺失、为 {@code null} 或空串时补 {@code "Node"}——
+	 * Dify 只对"键缺失"补 {@code "Node"}，把空串按缺失处理是 admin 侧的措辞决定）；
+	 * {@code data.desc} 补 {@code ""}；{@code data.selected} 补 {@code false}。
+	 *
+	 * <p>
+	 * 其余是 admin 的形状：{@code data.input_params} / {@code output_params} 补空列表、
+	 * {@code data.node_param} 补空映射；{@code position} 缺失补 {@code (0, 0)}；{@code width} 缺失时——
+	 * 标记节点 200、容器 {@code 375 + 430 × n + 260}（{@code n} = {@code parentId} 指向该容器、
+	 * 且类型不是标记的节点数）、其它 320；容器的 {@code height} 缺失补 400。
+	 * @param node 内部形状的节点
+	 * @param allNodes 整张图的节点列表（容器尺寸靠它数真实子节点）
+	 * @see runner.py:3247-3262 _fill_node_defaults
+	 * @see docs/superpowers/specs/2026-12-19-saa-workflow-generator-design.md §9.5
+	 */
+	static void fillNodeDefaults(Map<String, Object> node, List<Map<String, Object>> allNodes) {
+		node.putIfAbsent("type", "custom");
+		node.putIfAbsent("position", position(0, 0));
+		node.putIfAbsent("width", defaultWidth(node, allNodes));
+		if (nodeType(node).map(AdminNodeTypes::container).orElse(false)) {
+			node.putIfAbsent("height", CONTAINER_HEIGHT);
+		}
+		Map<String, Object> data = dataOf(node);
+		if (data == null) {
+			// data 缺失补空映射；存在但不是对象时不补内部字段（那是形状关的活）
+			node.computeIfAbsent("data", key -> new LinkedHashMap<String, Object>());
+			data = dataOf(node);
+			if (data == null) {
+				return;
+			}
+		}
+		String id = stringOf(node.get("id"));
+		data.putIfAbsent("title", id == null || id.isEmpty() ? "Node" : id);
+		data.putIfAbsent("desc", "");
+		data.putIfAbsent("selected", false);
+		data.putIfAbsent("input_params", new ArrayList<>());
+		data.putIfAbsent("output_params", new ArrayList<>());
+		data.putIfAbsent("node_param", new LinkedHashMap<String, Object>());
+	}
+
+	/**
+	 * 补边上缺失的默认值（<b>原地修改</b>；已有的值一律不动）。
+	 *
+	 * <p>
+	 * {@code sourceHandle} 缺失补起点 id，{@code targetHandle} 缺失补终点 id——admin 的边就是这样写的
+	 * （默认出边 handle 就是起点节点 id，对应 Dify 的 {@code "source"}）。
+	 * @param edge 内部形状的边
+	 * @see runner.py:3264-3268 _fill_edge_defaults
+	 */
+	static void fillEdgeDefaults(Map<String, Object> edge) {
+		edge.putIfAbsent("sourceHandle", edge.get("source"));
+		edge.putIfAbsent("targetHandle", edge.get("target"));
+	}
+
+	/** {@code {x, y}} 的坐标映射；两个值都存 {@link Integer}（见类注释）。 */
+	private static Map<String, Object> position(int x, int y) {
+		Map<String, Object> position = new LinkedHashMap<>();
+		position.put("x", x);
+		position.put("y", y);
+		return position;
+	}
+
+	/** 标记类型码是否某个容器类型的起始标记（结束标记与起始标记同型不同名）。 */
+	private static boolean isStartMarker(String markerType) {
+		if (markerType == null) {
+			return false;
+		}
+		for (AdminNodeTypes type : AdminNodeTypes.values()) {
+			if (type.container() && type.startMarker().equals(markerType)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** 节点缺省宽度：标记节点 200、容器按真实子节点数算、其它 320。 */
+	private static int defaultWidth(Map<String, Object> node, List<Map<String, Object>> allNodes) {
+		Optional<AdminNodeTypes> type = nodeType(node);
+		if (type.map(AdminNodeTypes::generatorOwnedMarker).orElse(false)) {
+			return MARKER_WIDTH;
+		}
+		if (type.map(AdminNodeTypes::container).orElse(false)) {
+			return CONTAINER_WIDTH_BASE + SLOT_STEP * realChildCount(node, allNodes) + CONTAINER_WIDTH_PADDING;
+		}
+		return NODE_WIDTH;
+	}
+
+	/** 容器里"真实"子节点的个数：{@code parentId} 指向它、且自己不是生成器拥有的标记。 */
+	private static int realChildCount(Map<String, Object> container, List<Map<String, Object>> allNodes) {
+		String id = stringOf(container.get("id"));
+		if (allNodes == null || id == null || id.isEmpty()) {
+			return 0;
+		}
+		int count = 0;
+		for (Map<String, Object> node : allNodes) {
+			if (node == null || !id.equals(stringOf(node.get("parentId")))) {
+				continue;
+			}
+			if (nodeType(node).map(AdminNodeTypes::generatorOwnedMarker).orElse(false)) {
+				continue;
+			}
+			count++;
+		}
+		return count;
+	}
+
+	private static Optional<AdminNodeTypes> nodeType(Map<String, Object> node) {
+		return AdminNodeTypes.fromCode(typeOf(node));
+	}
+
+	@SuppressWarnings("unchecked")
+	private static String typeOf(Map<String, Object> node) {
+		Map<String, Object> data = dataOf(node);
+		return data == null ? null : stringOf(data.get("type"));
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> dataOf(Map<String, Object> node) {
+		return node.get("data") instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
+	}
+
+	private static String stringOf(Object value) {
+		return value instanceof String text ? text : null;
+	}
+
+}

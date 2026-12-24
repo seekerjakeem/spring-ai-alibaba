@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.params.ParameterizedTest;
@@ -190,5 +191,12 @@ class PyReprTest {
 		assertEquals("-0.0", PyRepr.repr(-0.0d));
 		assertEquals("5e-324", PyRepr.repr(Double.MIN_VALUE));
 		assertEquals("1.7976931348623157e+308", PyRepr.repr(Double.MAX_VALUE));
+	}
+
+	/** 列表的 {@code repr}：元素各自按 {@code repr} 渲染，{@code ", "} 分隔，空表是 {@code []}。 */
+	@Test
+	void listsLookLikePythonLists() {
+		assertEquals("['true', 'false']", PyRepr.reprList(List.of("true", "false")));
+		assertEquals("[]", PyRepr.reprList(List.of()));
 	}
 }
