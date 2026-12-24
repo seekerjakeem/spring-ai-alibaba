@@ -29,14 +29,14 @@ import com.alibaba.cloud.ai.studio.generator.generator.graph.ValidationContext;
  *
  * <p>
  * 本接口<b>不得</b>承载任何具体引擎的事实：不出现节点类型名、handle 格式、id 格式或引用语法；
- * 每个方法只陈述它要回答的问题，由实现（如 admin 的 {@code AdminEngine}）给出答案。
+ * 每个方法只陈述它要回答的问题，由实现者给出答案（本接口不认识任何实现类的名字）。
  *
  * <p>
  * 除注明"原地修改"的方法外，所有方法一律只读（不改入参）。
  *
  * <p>
- * 具体的实现差异：Dify 的测试引擎与 admin 引擎的答案不同，但方法名与语义一一对应；Dify 侧的行号见各方法的
- * {@code @see}。
+ * 具体的实现差异：不同实现（Dify 的测试引擎、admin 引擎）对同一个问题给出的答案不同，但方法名与语义
+ * 一一对应；Dify 侧的行号见各方法的 {@code @see}。
  */
 public interface WorkflowEngine {
 
