@@ -149,6 +149,25 @@ class NodeIdSanitizerTest {
 			assertNotEquals("bad id", Graphs.id(nodes.get(1)));
 		}
 
+		/**
+		 * 评审缺口 2（变异验证查出无钉）：dataIdFields 预趟按"旧 id 从长到短"逐对替换（事实表 D/§3.4 的 id-field
+		 * follow 探针；runner.py:2815 从长到短）。实测真实 {@code _sanitize_node_ids}：合法 node5 先占位，
+		 * {@code node-5} 剥字符撞车退到 node5_2、标记 {@code node-5start} 独立剥得 node5start（Dify 每节点独立消毒，
+		 * 2782-2798），容器 {@code start_node_id} 得 node5start——若按插入序先替短的 node-5，它会被折成
+		 * node5_2start。
+		 */
+		@Test
+		void idFieldRewritePrefersTheLongestOldId() {
+			List<Map<String, Object>> nodes = new ArrayList<>(List.of(
+					Graphs.node("node5", "start", "{\"variables\":[]}"),
+					Graphs.node("node-5", "iteration",
+							"{\"start_node_id\":\"node-5start\",\"iterator_type\":\"byArray\"}"),
+					Graphs.node("node-5start", "iteration-start", "{\"parentId\":\"node-5\"}")));
+			NodeIdSanitizer.sanitize(nodes, new ArrayList<>(), engine);
+			assertEquals(List.of("node5", "node5_2", "node5start"), Graphs.ids(nodes));
+			assertEquals("node5start", Graphs.data(nodes.get(1)).get("start_node_id"));
+		}
+
 	}
 
 	// —— Admin：AdminEngine，计划的五条 + 控制者补充 A/C 的修正 ——
@@ -253,6 +272,29 @@ class NodeIdSanitizerTest {
 			Map<String, String> idMap = NodeIdSanitizer.sanitize(nodes, new ArrayList<>(), engine);
 			assertEquals(Map.of("bad id", "badid"), idMap);
 			assertEquals("badid", bare.get("id"));
+		}
+
+		/**
+		 * 评审缺口 1（变异验证查出无钉）：这钉住"每次调用从 1 起的 node_N 计数器"（runner.py:2781、2789-2790）——
+		 * 同一 JVM 里连调两次 sanitize 都得 node_1、node_2（实测真实 {@code _sanitize_node_ids} 同此）；跨调用
+		 * 共享计数器的变异会把第二次推到 node_3、node_4。
+		 */
+		@Test
+		void typelessNodesStrippingToEmptyGetNodeNPerCall() {
+			List<Map<String, Object>> first = new ArrayList<>(List.of(bare("###"), bare("@@@")));
+			assertEquals(Map.of("###", "node_1", "@@@", "node_2"),
+					NodeIdSanitizer.sanitize(first, new ArrayList<>(), engine));
+			assertEquals(List.of("node_1", "node_2"), Graphs.ids(first));
+			List<Map<String, Object>> second = new ArrayList<>(List.of(bare("###"), bare("@@@")));
+			NodeIdSanitizer.sanitize(second, new ArrayList<>(), engine);
+			assertEquals(List.of("node_1", "node_2"), Graphs.ids(second));
+		}
+
+		/** 与 {@code nodeWithoutDataTypeIsStrippedInsteadOfThrowing} 同款构造：只有 id、没有 data 的裸节点。 */
+		private static Map<String, Object> bare(String id) {
+			Map<String, Object> bare = new LinkedHashMap<>();
+			bare.put("id", id);
+			return bare;
 		}
 
 	}
