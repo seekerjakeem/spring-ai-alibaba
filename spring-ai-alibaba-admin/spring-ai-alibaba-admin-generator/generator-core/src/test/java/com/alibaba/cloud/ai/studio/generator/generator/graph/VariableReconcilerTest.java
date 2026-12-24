@@ -194,10 +194,16 @@ class VariableReconcilerTest {
 		 * （runner.py:2235-2247）要消灭的那种"同一张图跑两次结果不一样"的抛硬币在 admin 语义下的应然结果。
 		 *
 		 * <p>
-		 * <b>它钉的是结果，不是两遍的分离</b>：审查的变异实验（本类 {@link Admin#referenceOrderDoesNotDependOnTheNodeListOrder}
-		 * 的注释里也记了）表明，把两遍合并成一个循环、或先修后补，在本实现下<b>同样通过本用例</b>——因为
-		 * {@link VariableReconciler#orderedRefs} 已经排好序，扁平引用恒在带点引用之前，合并与否都不改变顺序。
-		 * 本实现之所以能这样，是因为排序承担了顺序确定性的全部重量。
+		 * <b>它钉的是结果，不是"分成两遍"这件事</b>。三种变异各自实测的结果：
+		 * <ul>
+		 * <li>把两遍<b>合并</b>成一个循环（注入就地做）→ <b>通过本用例</b>：{@link VariableReconciler#orderedRefs}
+		 * 已排序，扁平引用恒在带点引用之前，合并后仍是"先注入、后修带点"。</li>
+		 * <li>把两遍的<b>先后对调</b>（先修后补）→ <b>本用例失败</b>（连 {@link Admin#referencesAreRepairedTheSameWayInEitherWalkOrder}
+		 * 一起挂，共 3 条）：带点那条在 {@code docs} 未声明时就被处理，正是 Dify 注释（runner.py:2235-2247）要
+		 * 消灭的那种结果。</li>
+		 * </ul>
+		 * 合起来说：<b>排序决定遍历次序，两遍的先后决定"先声明、后修"</b>；本用例钉住的是后者与前者的合力在
+		 * admin 语义下的产物。
 		 *
 		 * <p>
 		 * 期望值由真实 {@code AdminEngine} 实跑 {@link VariableReconciler#reconcile} 与
@@ -284,8 +290,10 @@ class VariableReconcilerTest {
 
 		/**
 		 * 控制者补充 D：上游 6413 靠 {@code patch.object(_ordered_refs)} 驱动两种遍历顺序，Java 没有 {@code patch}。
-		 * 这里改为同一张图、两种顺序（节点列表顺序与文本里两条引用的先后都反过来），断言调和结果一致——顺序无关性
-		 * 由 PASS 1 先补全声明、再进 PASS 2 保证（{@link VariableReconciler#orderedRefs} 排序只管列表本身的顺序）。
+		 * 这里改为同一张图、两种顺序（节点列表顺序与文本里两条引用的先后都反过来），断言调和结果一致。节点列表顺序
+		 * 无关性由 {@link VariableReconciler#orderedRefs} 的<b>排序</b>保证（收割顺序只影响去重，不影响结果）；
+		 * "先声明、后修"这一层由 PASS 1 在两遍里排在 PASS 2 前面保证——把两遍对调会挂（实测 3 条失败，
+		 * 见 {@link Admin#passOneDeclaresBeforePassTwoReadsTheDeclarations} 的注释）。
 		 * 期望值取上游 6413 的断言（{@code Read {{#node1.docs#}} and {{#node1.docs#}}}、输入只有 {@code docs}），
 		 * 引用语法换成 admin 的 {@code ${…}}。
 		 */
