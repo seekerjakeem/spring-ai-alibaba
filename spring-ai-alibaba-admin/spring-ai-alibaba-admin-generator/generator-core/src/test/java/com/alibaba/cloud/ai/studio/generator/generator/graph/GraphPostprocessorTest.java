@@ -39,7 +39,8 @@ import org.junit.jupiter.api.Test;
  * <p>
  * {@code @Nested Admin} 是计划给出的用例（断言照计划）；{@code @Nested Upstream} 把计划点名的两条上游端到端用例里
  * 关于<b>去重</b>与<b>未声明 handle 被校验器报出</b>的断言抽出来，用同形的内部夹具直接驱动（{@code @see} 写上游行号）。
- * 上游那两条本体需要端到端的假模型（{@code generate_workflow_graph}），抽取的理由与范围见类尾说明。
+ * 上游那条去重用例本体经端到端假模型（{@code generate_workflow_graph}），抽取的理由见类尾说明；另一条直接调
+ * {@code _validate_structure}，两条断言原样搬来。
  */
 class GraphPostprocessorTest {
 
@@ -92,6 +93,35 @@ class GraphPostprocessorTest {
 			int offset = (int) engine.layoutXOffset();
 			for (Map<String, Object> node : Graphs.nodes(graph)) {
 				assertEquals(offset, ((Map<?, ?>) node.get("position")).get("x"), "node " + node.get("id"));
+			}
+		}
+
+		/**
+		 * 溢出深度<b>不等于 0</b> 的那一支（任务 8 审查的 MEDIUM 项）：上面那条纯环图的溢出深度本来就是 0，
+		 * "停 depth 0"与"停 max+1"在那里没有区别，所以杀不掉那两个变异。这里再造一张图：一条
+		 * {@code Start → LLM} 能到（深度 1），另有一条 {@code a↔b} 互指的环到不了——溢出深度 = 1 + 1 = 2，
+		 * 环上两个节点的 {@code x} 落在 {@code offset + 2 × step} 上。变异（到不了的节点停 depth 0）会挂在这里。
+		 */
+		@Test
+		void unreachableNodesParkOneStepDeeperThanTheDeepestReachableNode() {
+			Map<String, Object> graph = Json.readMap("{\"nodes\":["
+					+ "{\"id\":\"Start_a1b2\",\"data\":{\"type\":\"Start\"}},"
+					+ "{\"id\":\"LLM_c3d4\",\"data\":{\"type\":\"LLM\"}},"
+					+ "{\"id\":\"a\",\"data\":{\"type\":\"LLM\"}},"
+					+ "{\"id\":\"b\",\"data\":{\"type\":\"LLM\"}}],"
+					+ "\"edges\":[{\"source\":\"Start_a1b2\",\"target\":\"LLM_c3d4\"},"
+					+ "{\"source\":\"a\",\"target\":\"b\"},{\"source\":\"b\",\"target\":\"a\"}],\"global_config\":{}}");
+			WorkflowEngine engine = new AdminEngine();
+			TopLevelLayout.layout(Graphs.nodes(graph), Graphs.edges(graph), engine);
+			// 到得了的：Start 深度 0、LLM 深度 1；到不了的：环上 a/b 停在溢出深度 2
+			Map<String, Integer> expectedX = Map.of("Start_a1b2",
+					(int) engine.layoutXOffset(), "LLM_c3d4",
+					(int) (engine.layoutXOffset() + engine.layoutXStep()), "a",
+					(int) (engine.layoutXOffset() + 2 * engine.layoutXStep()), "b",
+					(int) (engine.layoutXOffset() + 2 * engine.layoutXStep()));
+			for (Map<String, Object> node : Graphs.nodes(graph)) {
+				String id = String.valueOf(node.get("id"));
+				assertEquals(expectedX.get(id), ((Map<?, ?>) node.get("position")).get("x"), "node " + id);
 			}
 		}
 	}
@@ -148,13 +178,12 @@ class GraphPostprocessorTest {
 		}
 	}
 
-	/**
-	 * 未移植清单：两条上游用例的本体都是 {@code generate_workflow_graph} 端到端（要假模型），按计划 4a 的 Global
-	 * Constraints 抽成上面两条同形断言；上游其余的编排断言由 {@code @Nested Admin} 的第一条（八步顺序的完整产物）覆盖。
+	/*
+	 * 未移植说明：上游 {@code test_postprocess_dedupes_repeated_edges}（2772）本体经
+	 * {@code generate_workflow_graph} 端到端（要假模型），所以按计划 4a 的 Global Constraints 抽成上面那条同形断言；
+	 * 另一条 {@code test_an_unrepairable_branch_handle_is_an_invalid_branch_handle_error_naming_the_node}（6751）
+	 * 本身直接调 {@code _validate_structure}，两条断言都已搬过来（未声明 handle 被报出、节点被点名），只是夹具换成
+	 * 内部形状、并在前面多跑一次 {@code postprocess}（上游那条是在后处理之后才校验的）。
 	 */
-	@Test
-	void theExtractionNote() {
-		assertTrue(new ArrayList<>(List.of()).isEmpty());
-	}
 
 }

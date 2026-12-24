@@ -242,10 +242,12 @@ final class AdminNodeShape {
 	}
 
 	/**
-	 * 内部节点 → admin 最终形状的节点。键序<b>量自数据库里的样例</b>（88 个节点全部量过）：
-	 * {@code id, name[, parent_id][, desc(仅非空)], config, position[, width][, height], type}——
-	 * {@code type} 在末尾，{@code desc} 88 个节点一个都没有（样例里缺这个键）。容器子节点的
-	 * {@code parent_id} 紧跟在 {@code name} 之后。
+	 * 内部节点 → admin 最终形状的节点。键序<b>量自数据库里的样例</b>：
+	 * {@code id, name[, parent_id][, desc(仅非空)], config, position[, width][, height], type}。
+	 * 13 份完整样例的节点全部吻合（42 例 {@code …type}、2 例多一个 {@code height}、7 个容器子节点带
+	 * {@code parent_id}）；{@code desc} 在实测的节点里一个都没有（样例缺这个键，写了空值时不输出）。
+	 * 另 6 个节点（来自 10012/10022/10023 三个非完整样例）把 {@code type} 写在 {@code position} 之前——
+	 * 那是历史遗留形状，生成器不产出，黄金测试也只覆盖完整样例。
 	 */
 	private static Map<String, Object> node(Map<String, Object> node, String parentId) {
 		Map<String, Object> data = dataOf(node);
