@@ -39,8 +39,17 @@ import org.junit.jupiter.api.Test;
  * <p>
  * {@code @Nested Admin} 是计划给出的用例（断言照计划，期望值由真实 {@code AdminEngine} 实跑核对）加控制者
  * 补充说明 A 的形状关钉子；{@code @Nested Upstream} 是计划列出的上游用例（{@code DifyTestEngine}，断言照搬，
- * 每条的 {@code @see} 写上游行号）。上游那些依赖"明确不移植"逻辑（原生 HTTP 条件检查、{@code INVALID_HTTP_BODY}）
- * 或需要端到端假模型的用例，见类尾的"未移植清单"。
+ * 每条的 {@code @see} 写上游行号）。
+ *
+ * <p>
+ * <b>未移植清单</b>（计划 4a 的 Global Constraints：依赖"明确不移植"逻辑或需要端到端假模型的用例必须列明）：
+ * <ul>
+ * <li>原生 HTTP 条件检查与 {@code INVALID_HTTP_BODY}（runner.py:3396-3413）：设计稿 §9.6 明确不移植。</li>
+ * <li>{@code native_api_ids} 的排除（runner.py:3627-3629）：{@code is_native_api_tool} 不是接口事实，admin 侧
+ * 也没有原生 API 工具概念。</li>
+ * <li>需要端到端假模型的用例（如经 {@code generate_workflow_graph} 的那些）：本模块的等价断言已由
+ * {@link #validate} 直调覆盖。</li>
+ * </ul>
  */
 class StructureValidatorTest {
 
@@ -425,6 +434,14 @@ class StructureValidatorTest {
 			engine.collectRefs(Graphs.data(withSelectors), more);
 			assertEquals(java.util.Set.of(new WorkflowEngine.Ref("node1", "topic"), new WorkflowEngine.Ref("node2", "image"),
 					new WorkflowEngine.Ref("node2", "chunks")), more);
+
+			// 上游 7081-7085（本条的后半）：排除没有把校验器弄瞎——指向不存在的节点的 selector 仍被报出来
+			List<GenerateError> errors = StructureValidator.unresolvedRefs(List.of(withSelectors),
+					Graphs.graph(List.of(withSelectors), List.of()), engine);
+			assertEquals(java.util.Set.of(ErrorCode.UNKNOWN_NODE_REFERENCE),
+					errors.stream().map(GenerateError::code).collect(java.util.stream.Collectors.toSet()));
+			assertEquals(java.util.Set.of("node1", "node2"),
+					errors.stream().map(GenerateError::nodeId).collect(java.util.stream.Collectors.toSet()));
 		}
 
 		/**
