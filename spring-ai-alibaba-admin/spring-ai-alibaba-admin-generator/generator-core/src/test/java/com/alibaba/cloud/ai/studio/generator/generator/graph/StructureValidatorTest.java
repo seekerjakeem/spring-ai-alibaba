@@ -29,6 +29,7 @@ import com.alibaba.cloud.ai.studio.generator.generator.GenerateError;
 import com.alibaba.cloud.ai.studio.generator.generator.Graphs;
 import com.alibaba.cloud.ai.studio.generator.generator.Json;
 import com.alibaba.cloud.ai.studio.generator.generator.engine.DifyTestEngine;
+import com.alibaba.cloud.ai.studio.generator.generator.engine.WorkflowEngine;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -205,14 +206,19 @@ class StructureValidatorTest {
 					errors.get(0).detail().replace("node_param.", "nodeParam."));
 		}
 
-		/** 对象字段写成标量同样是形状问题（admin 解析时抛异常）。 */
+		/**
+		 * 对象字段写成标量同样是形状问题（admin 解析时抛异常），而且<b>形状报过的节点不再跑发布校验镜像</b>
+		 * （补充说明 A 的硬要求）：断言的是<b>整条错误清单</b>只有形状那一条——若把镜像的跳过去掉，该节点还会
+		 * 多报一条 {@code [modelConfig] is missing}（LLM 的发布校验镜像会报），这条断言就会挂。
+		 */
 		@Test
-		void theShapeGateCatchesScalarWhereAnObjectIsExpected() {
+		void shapeReportedNodesSkipThePublishCheckMirror() {
 			List<GenerateError> errors = StructureValidator.validate(
 					changed(g -> nodeParam(g, 1).put("model_config", "nope")), engine, null);
-			assertTrue(codes(errors).contains(ErrorCode.INVALID_SCHEMA));
-			assertTrue(errors.stream().anyMatch(e -> "node_param.model_config: expected an object, found String"
-					.equals(e.detail())));
+			assertEquals(List.of(ErrorCode.INVALID_SCHEMA), codes(errors));
+			assertEquals(List.of("node_param.model_config: expected an object, found String"),
+					List.of(errors.get(0).detail()));
+			assertEquals("LLM_c3d4", errors.get(0).nodeId());
 		}
 
 		/** 字符串数组（{@code knowledge_base_ids}）不在形状表里：空串元素不是形状问题，admin 也不崩。 */
@@ -292,22 +298,166 @@ class StructureValidatorTest {
 							Graphs.edge("a", "end", null), Graphs.edge("b", "end", null)),
 					java.util.Set.of("start", "a", "b", "end")));
 		}
-	}
 
-	/**
-	 * 未移植清单（计划 4a 的 Global Constraints 第 30 条：依赖"明确不移植"逻辑或需要端到端假模型的用例必须列明）：
-	 * <ul>
-	 * <li>{@code test_workflow_without_end_reports_missing_terminal}（5675）与
-	 * {@code test_the_reported_errors_come_out_in_a_stable_order}（6425）走 {@code generate_workflow_graph} 或
-	 * 断言的是任务 6 的收集器输出，已分别在任务 6 与本任务的等价用例中覆盖。</li>
-	 * <li>原生 HTTP 条件检查与 {@code INVALID_HTTP_BODY}（:3396-3413）：设计稿 §9.6 明确不移植。</li>
-	 * <li>{@code native_api_ids} 的排除（:3627-3629）：{@code is_native_api_tool} 不是接口事实，admin 侧也没有
-	 * 原生 API 工具概念。</li>
-	 * </ul>
-	 */
-	@Test
-	void theNotPortedListIsDocumented() {
-		assertTrue(true);
+		/**
+		 * 上游直调容器收集器：parentId 指向非容器 → INVALID_CONTAINER。
+		 * @see test_runner.py:5584 test_collect_container_errors
+		 */
+		@Test
+		void test_collect_container_errors() {
+			List<GenerateError> errors = StructureValidator.containerErrors(
+					List.of(Graphs.node("n1", "llm", "{}"), Graphs.node("n2", "code", "{\"parentId\":\"n1\"}")),
+					engine);
+			assertTrue(errors.size() >= 1);
+			assertEquals(ErrorCode.INVALID_CONTAINER, errors.get(0).code());
+		}
+
+		/**
+		 * 容器没有子节点。
+		 * @see test_runner.py:5628 test_collect_container_errors_empty_container
+		 */
+		@Test
+		void test_collect_container_errors_empty_container() {
+			List<GenerateError> errors = StructureValidator.containerErrors(
+					List.of(Graphs.node("n1", "iteration", "{}")), engine);
+			assertTrue(errors.size() >= 1);
+			assertTrue(errors.get(0).detail().contains("no child nodes"));
+		}
+
+		/**
+		 * parentId 链成环。
+		 * @see test_runner.py:5638 test_collect_container_errors_cycle
+		 */
+		@Test
+		void test_collect_container_errors_cycle() {
+			List<GenerateError> errors = StructureValidator.containerErrors(
+					List.of(Graphs.node("n1", "iteration", "{\"parentId\":\"n2\"}"),
+							Graphs.node("n2", "iteration", "{\"parentId\":\"n1\"}")),
+					engine);
+			assertTrue(errors.size() >= 1);
+			assertTrue(errors.get(0).detail().contains("Cycle"));
+		}
+
+		/**
+		 * 工具身份：缺 provider / tool 名 → 一句"missing provider"。
+		 * @see test_runner.py:5597 test_collect_unknown_tools
+		 */
+		@Test
+		void test_collect_unknown_tools() {
+			// 上游直调 _collect_unknown_tools；本移植里等价的入口是引擎的工具身份判定（StructureValidator 只按顺序调它）
+			List<String> first = engine.toolIdentityProblems(
+					Graphs.node("n1", "tool", "{\"provider_id\":\"\",\"tool_name\":\"\"}"),
+					java.util.Set.of("p1/t1"));
+			List<String> second = engine.toolIdentityProblems(
+					Graphs.node("n2", "tool", "{\"provider_id\":\"p1\",\"tool_name\":\"t1\"}"),
+					java.util.Set.of("p1/t1"));
+			assertTrue(first.size() >= 1);
+			assertTrue(first.get(0).contains("missing provider"));
+			assertEquals(List.of(), second);
+		}
+
+		/**
+		 * 引用指向不存在的节点 → UNKNOWN_NODE_REFERENCE。
+		 * @see test_runner.py:5609 test_collect_unresolved_refs
+		 */
+		@Test
+		void test_collect_unresolved_refs() {
+			List<Map<String, Object>> nodes = List
+					.of(Graphs.node("n1", "llm", "{\"prompt_template\":[{\"text\":\"{{#unknown.var#}}\"}]}"));
+			List<GenerateError> errors = StructureValidator.unresolvedRefs(nodes, Graphs.graph(nodes, List.of()), engine);
+			assertEquals(List.of(ErrorCode.UNKNOWN_NODE_REFERENCE),
+					errors.stream().map(GenerateError::code).toList());
+		}
+
+		/**
+		 * 没有终止节点 → MISSING_TERMINAL（上游经 {@code _validate_structure}）。
+		 * @see test_runner.py:5675 test_workflow_without_end_reports_missing_terminal
+		 */
+		@Test
+		void test_workflow_without_end_reports_missing_terminal() {
+			Map<String, Object> graph = Graphs.graph(List.of(Graphs.node("n1", "start", "{}")), List.of());
+			assertTrue(validate(graph).contains(ErrorCode.MISSING_TERMINAL));
+		}
+
+		/**
+		 * {@code structured_output} 这个根被声明时可寻址 → 无错。
+		 * @see test_runner.py:6229 test_validate_structure_accepts_a_structured_output_reference
+		 */
+		@Test
+		void test_validate_structure_accepts_a_structured_output_reference() {
+			assertEquals(List.of(), validate(structuredOutputGraph("structured_output")));
+		}
+
+		/**
+		 * 扁平 schema 属性名（不是根）→ UNRESOLVED_REFERENCE，带 node id。
+		 * @see test_runner.py:6234 test_validate_structure_rejects_a_flat_schema_property_reference
+		 */
+		@Test
+		void test_validate_structure_rejects_a_flat_schema_property_reference() {
+			List<GenerateError> errors = StructureValidator.validate(structuredOutputGraph("answer"), engine, null);
+			assertEquals(List.of(ErrorCode.UNRESOLVED_REFERENCE), errors.stream().map(GenerateError::code).toList());
+			assertEquals("node2", errors.get(0).nodeId());
+		}
+
+		/**
+		 * 上游的 {@code required: [两个名字]} 不再被当成引用（schema 关键字 + {@code structured_output} 子树
+		 * 的闸门在引擎的收割里）；同一节点里真正的 selector 仍然被收割。
+		 * @see test_runner.py:7052 test_a_two_name_required_array_is_not_a_reference
+		 * @see test_runner.py:7063 test_a_genuine_selector_in_the_same_node_is_still_harvested
+		 */
+		@Test
+		void test_a_json_schema_array_is_not_a_value_selector() {
+			Map<String, Object> node = Json.readMap(
+					"{\"id\":\"node3\",\"type\":\"custom\",\"position\":{\"x\":0,\"y\":0},\"data\":{\"type\":\"llm\",\"title\":\"Writer\","
+							+ "\"prompt_template\":[{\"role\":\"user\",\"text\":\"Write about {{#node1.topic#}}\"}],"
+							+ "\"structured_output_enabled\":true,\"structured_output\":{\"schema\":{\"type\":\"object\","
+							+ "\"properties\":{\"content\":{\"type\":\"string\"},\"speaker_notes\":{\"type\":\"string\"}},"
+							+ "\"required\":[\"content\",\"speaker_notes\"]}}}}");
+			java.util.Set<WorkflowEngine.Ref> refs = new java.util.LinkedHashSet<>();
+			engine.collectRefs(Graphs.data(node), refs);
+			assertEquals(java.util.Set.of(new WorkflowEngine.Ref("node1", "topic")), refs);
+
+			// 同一节点里真正的 selector 仍被发现
+			Map<String, Object> withSelectors = Json.copy(node);
+			Graphs.data(withSelectors).put("vision", Json.readMap("{\"configs\":{\"variable_selector\":[\"node2\",\"image\"]}}"));
+			Graphs.data(withSelectors).put("context", Json.readMap("{\"variable_selector\":[\"node2\",\"chunks\"]}"));
+			java.util.Set<WorkflowEngine.Ref> more = new java.util.LinkedHashSet<>();
+			engine.collectRefs(Graphs.data(withSelectors), more);
+			assertEquals(java.util.Set.of(new WorkflowEngine.Ref("node1", "topic"), new WorkflowEngine.Ref("node2", "image"),
+					new WorkflowEngine.Ref("node2", "chunks")), more);
+		}
+
+		/**
+		 * 未解析引用的错误清单顺序稳定（上游：{@code aa} → {@code aa} → {@code zz}）。
+		 * @see test_runner.py:6425 test_the_reported_errors_come_out_in_a_stable_order
+		 */
+		@Test
+		void test_the_reported_errors_come_out_in_a_stable_order() {
+			List<Map<String, Object>> nodes = List.of(Graphs.node("node1", "start", "{}"),
+					Graphs.node("node2", "llm",
+							"{\"prompt_template\":[{\"role\":\"user\",\"text\":\"{{#zz.b#}} {{#aa.b#}} {{#aa.a#}}\"}]}"));
+			List<GenerateError> errors = StructureValidator.unresolvedRefs(nodes, Graphs.graph(nodes, List.of()), engine);
+			assertEquals(List.of("aa", "aa", "zz"), errors.stream().map(GenerateError::nodeId).toList());
+			assertTrue(errors.get(0).detail().contains("aa.a"));
+			assertTrue(errors.get(1).detail().contains("aa.b"));
+		}
+
+		/**
+		 * {@code structured_output} 那两条上游用例的夹具（{@code _graph_referencing}）。上游固定写 {@code end}
+		 * 并传 {@code mode="workflow"}；接口不传模式，终止类型由引擎回答（{@code DifyTestEngine} 按
+		 * advanced-chat 语义给 {@code answer}，任务 2 的裁决），所以这里用
+		 * {@link WorkflowEngine#workflowTerminalType()} 建终止节点——只把"终止节点存在"这件事隔离掉，
+		 * 让断言只看引用解析。
+		 */
+		private Map<String, Object> structuredOutputGraph(String variable) {
+			return Graphs.graph(List.of(Graphs.node("node1", "start", "{}"),
+					Graphs.node("node2", "llm", "{\"structured_output_enabled\":true,\"structured_output\":{\"schema\":"
+							+ "{\"properties\":{\"answer\":{\"type\":\"string\"}}}}}"),
+					Graphs.node("node3", engine.workflowTerminalType(),
+							"{\"outputs\":[{\"variable\":\"out\",\"value_selector\":[\"node2\",\"" + variable
+									+ "\"]}]}")),
+					List.of());
+		}
 	}
 
 }

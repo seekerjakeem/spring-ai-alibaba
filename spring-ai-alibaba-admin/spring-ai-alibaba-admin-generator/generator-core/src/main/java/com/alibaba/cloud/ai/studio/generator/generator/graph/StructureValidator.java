@@ -71,17 +71,13 @@ public final class StructureValidator {
 
 		// 第 0 步：形状关（用户 12-23 定：放进结构校验、集中一处）。有形状问题的节点不再跑发布校验镜像
 		// （先修形状，避免同一节点报两套错）。
-		Set<String> shapeBad = new LinkedHashSet<>();
 		for (Map<String, Object> node : nodes) {
 			List<String> problems = engine.shapeProblems(node);
 			if (problems == null || problems.isEmpty()) {
 				continue;
 			}
-			String nodeId = stringOrEmpty(node.get("id"));
-			if (!nodeId.isEmpty()) {
-				shapeBad.add(nodeId);
-			}
-			errors.add(GenerateError.of(ErrorCode.INVALID_SCHEMA, String.join("\n", problems), nodeId));
+			errors.add(GenerateError.of(ErrorCode.INVALID_SCHEMA, String.join("\n", problems),
+					stringOrEmpty(node.get("id"))));
 		}
 
 		if (nodes.isEmpty()) {

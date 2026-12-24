@@ -521,6 +521,7 @@ public final class AdminEngine implements WorkflowEngine {
 			String nodeId = stringOrEmpty(node.get("id"));
 			List<String> problems = shapeProblems(node);
 			if (problems != null && !problems.isEmpty()) {
+				// 形状关已经报过这个节点；先修形状，别让同一节点再报一套发布校验镜像的错
 				continue;
 			}
 			List<String> mirror = new ArrayList<>(AdminNodeChecks.check(node, edges));
