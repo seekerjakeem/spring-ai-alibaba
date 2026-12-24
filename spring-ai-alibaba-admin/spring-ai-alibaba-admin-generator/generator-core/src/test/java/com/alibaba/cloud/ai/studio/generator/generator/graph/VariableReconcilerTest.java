@@ -188,12 +188,16 @@ class VariableReconcilerTest {
 		}
 
 		/**
-		 * 审查 F-2(a)：<b>PASS 1 / PASS 2 的分离本身</b>没有测试保护——"两遍合并成一遍（注入挪进 PASS 2
-		 * 的循环、start 分支放开）"的变异在原 46 条测试下全过。这里钉住它：同一个 start 节点同时被引用成
-		 * {@code ${Start_a1b2.docs}}（不带点）与 {@code ${Start_a1b2.docs.url}}（带点），而 {@code docs}
-		 * 一个都没声明。PASS 1 必须先把 {@code docs} 补进 {@code output_params}，PASS 2 读到补全后的声明，
-		 * 才把带点的那条修回根；两遍合一（或先修后补）时带点的这条在读到声明之前就被处理，结果随循环碰到
-		 * 哪一条而定——Dify 的注释（runner.py:2235-2247）说的正是这个抛硬币。
+		 * 同一个 start 节点同时被引用成 {@code ${Start_a1b2.docs}}（不带点）与
+		 * {@code ${Start_a1b2.docs.url}}（带点）、而 {@code docs} 一个都没声明时的<b>结果</b>：
+		 * {@code docs} 被补进 {@code output_params}，带点的那条修回根。这就是 Dify 注释
+		 * （runner.py:2235-2247）要消灭的那种"同一张图跑两次结果不一样"的抛硬币在 admin 语义下的应然结果。
+		 *
+		 * <p>
+		 * <b>它钉的是结果，不是两遍的分离</b>：审查的变异实验（本类 {@link Admin#referenceOrderDoesNotDependOnTheNodeListOrder}
+		 * 的注释里也记了）表明，把两遍合并成一个循环、或先修后补，在本实现下<b>同样通过本用例</b>——因为
+		 * {@link VariableReconciler#orderedRefs} 已经排好序，扁平引用恒在带点引用之前，合并与否都不改变顺序。
+		 * 本实现之所以能这样，是因为排序承担了顺序确定性的全部重量。
 		 *
 		 * <p>
 		 * 期望值由真实 {@code AdminEngine} 实跑 {@link VariableReconciler#reconcile} 与
@@ -224,7 +228,8 @@ class VariableReconcilerTest {
 		 * 实测过的变异说明（写在这里免得后人误判覆盖率）：把两遍合并成一个循环（注入就地做、start 分支放开）
 		 * 在<b>全部</b>用例下也能通过——排序已经让"先扁平、后带点"成为定局，合并后顺序不变、结果相同。所以
 		 * {@code PASS 1}/{@code PASS 2} 的分离在本实现里是<b>忠实源码与可读性</b>的选择，真正承重的是排序；
-		 * "删掉最终排序"的变异由 {@link Admin#refsAreOrderedAndUnique} 与本用例一起拦住。同理，删掉收割的去重
+		 * "删掉最终排序"的变异由 {@link Admin#refsAreOrderedAndUnique} 拦住（本用例<b>拦不住</b>：它的两条引用同在
+		 * 一个节点上，节点顺序反过来也换不动它们的先后）。同理，删掉收割的去重
 		 * 无法造成可观察差异——{@code collectRefs} 的契约本身就收 {@code Set<Ref>}（{@code WorkflowEngine.java:170}），
 		 * 每对 {@code (节点, 变量)} 天然只有一条。
 		 */
