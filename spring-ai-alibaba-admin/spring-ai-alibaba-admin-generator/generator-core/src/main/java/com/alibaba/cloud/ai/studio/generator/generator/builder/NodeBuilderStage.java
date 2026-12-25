@@ -237,7 +237,16 @@ public final class NodeBuilderStage {
 		}
 		finally {
 			if (owned) {
+				// Dify 的 with 块在退出时等待（shutdown(wait=True)），失败路径也不留后台线程
 				pool.shutdown();
+				try {
+					if (!pool.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS)) {
+						pool.shutdownNow();
+					}
+				} catch (java.lang.InterruptedException e) {
+					pool.shutdownNow();
+					Thread.currentThread().interrupt();
+				}
 			}
 		}
 		return configsById;
