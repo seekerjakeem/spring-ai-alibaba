@@ -47,7 +47,10 @@ class SequenceMatcherTest {
 				Arguments.of("web search", "search the web", 0.5), Arguments.of("translate", "translation", 0.8),
 				Arguments.of("a".repeat(250), "a".repeat(249) + "b", 0.996),
 				Arguments.of("google_search", "bing_search", 0.6666666666666666),
-				Arguments.of("知识库检索", "知识库搜索", 0.8), Arguments.of("weather", "whether", 0.8571428571428571));
+				Arguments.of("知识库检索", "知识库搜索", 0.8), Arguments.of("weather", "whether", 0.8571428571428571),
+				// 两条"可区分"向量（审查要求）：difflib 不是最优匹配，这两组能杀掉"退化成 LCS"与
+				// "并列取块换向"的变异（真实 Python 实跑：0.5333333333333333 与 0.5）。
+				Arguments.of("abbaa", "bbaabbbaaa", 0.5333333333333333), Arguments.of("bba", "babab", 0.5));
 	}
 
 	/** 上游语义：任一侧为空串时 ratio 为 0.0（两端都是精确的 0.0，按控制者要求走容差断言）。 */
