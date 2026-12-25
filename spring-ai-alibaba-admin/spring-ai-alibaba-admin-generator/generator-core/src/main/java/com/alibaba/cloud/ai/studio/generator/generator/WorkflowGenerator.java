@@ -20,10 +20,13 @@ import java.util.Deque;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import com.alibaba.cloud.ai.studio.generator.generator.builder.NodeBuilderStage;
 import com.alibaba.cloud.ai.studio.generator.generator.catalog.CatalogueRouting;
@@ -31,6 +34,7 @@ import com.alibaba.cloud.ai.studio.generator.generator.catalog.ToolCatalogue;
 import com.alibaba.cloud.ai.studio.generator.generator.catalog.ToolCatalogueEntry;
 import com.alibaba.cloud.ai.studio.generator.generator.graph.GraphAssembler;
 import com.alibaba.cloud.ai.studio.generator.generator.graph.GraphPostprocessor;
+import com.alibaba.cloud.ai.studio.generator.generator.graph.PyRepr;
 import com.alibaba.cloud.ai.studio.generator.generator.graph.StructureValidator;
 import com.alibaba.cloud.ai.studio.generator.generator.graph.ToolHydrator;
 import com.alibaba.cloud.ai.studio.generator.generator.graph.ValidationContext;
@@ -58,6 +62,26 @@ import com.alibaba.cloud.ai.studio.generator.generator.text.PyText;
  * （generator.py:558-583）收进流水线入口，先于任何模型调用。
  */
 public final class WorkflowGenerator {
+
+	private static final Logger LOGGER = Logger.getLogger(WorkflowGenerator.class.getName());
+
+	/**
+	 * Dify：{@code logger.info("Workflow generator: node builders completed nodes=%s elapsed_ms=%.1f", …)}
+	 * （runner.py:872-876）。
+	 */
+	private static final String BUILDERS_COMPLETED_LOG = "Workflow generator: node builders completed nodes=%s elapsed_ms=%.1f";
+
+	/**
+	 * Dify：{@code logger.exception("Workflow generator: %s step failed", stage.lower())}（runner.py:941）——
+	 * {@code logger.exception} 是 ERROR 级别并带栈。
+	 */
+	private static final String STAGE_FAILED_LOG = "Workflow generator: %s step failed";
+
+	/**
+	 * Dify：{@code logger.warning("Workflow generator: structural validation failed: %s", structural_errors)}
+	 * （runner.py:911）。
+	 */
+	private static final String STRUCTURAL_VALIDATION_FAILED_LOG = "Workflow generator: structural validation failed: %s";
 
 	private WorkflowGenerator() {
 	}
@@ -113,16 +137,27 @@ public final class WorkflowGenerator {
 	 * 执行一段流水线并把异常翻译成信封错误——{@code _run_stage}（runner.py:916-942）。
 	 * 阶段 JSON / schema 异常映射到各自专属码，其余异常一律映射 {@link ErrorCode#MODEL_ERROR}
 	 * （LLM 调用本身炸了——鉴权、配额、网络——调用方通常按重试提示处理）。
+	 *
+	 * <p>
+	 * 两条日志与上游同款：阶段错误记 WARNING（只带异常自己的消息，阶段异常的消息里本来就不含响应原文）；
+	 * 其它异常带栈记 SEVERE。
+	 * @param stage 阶段名（{@code "Planner"} / {@code "Builder"}），只进日志
+	 * @param failureFallbackMessage 其它异常的信封 detail 前缀
+	 * @param run 这一段要做的事
+	 * @param <T> 这一段的产物类型
+	 * @return 成功带值、失败带一条信封错误
 	 */
-	private static <T> StageOutcome<T> runStage(String failureFallbackMessage, StageCallable<T> run) {
+	private static <T> StageOutcome<T> runStage(String stage, String failureFallbackMessage, StageCallable<T> run) {
 		try {
 			return StageOutcome.value(run.run());
 		}
 		catch (StageJsonException | StageSchemaException e) {
+			LOGGER.warning("Workflow generator: " + e.getMessage());
 			return StageOutcome.error(GenerateError.of(LlmInvoker.stageErrorToEnvelopeCode(e), e.getMessage()));
 		}
 		catch (Exception e) {
 			String cause = e.getMessage() == null ? e.toString() : e.getMessage();
+			LOGGER.log(Level.SEVERE, String.format(STAGE_FAILED_LOG, stage.toLowerCase(Locale.ROOT)), e);
 			return StageOutcome.error(GenerateError.of(ErrorCode.MODEL_ERROR, failureFallbackMessage + ": " + cause));
 		}
 	}
@@ -190,6 +225,18 @@ public final class WorkflowGenerator {
 			stage = Stage.DONE;
 		}
 
+		/**
+		 * 边界守卫拒绝。上游这一支在控制器里直接拼响应（generator.py:568-581），信封的 {@code error} <b>不是</b>
+		 * 各条 {@code detail} 的拼接：超长时是 {@link BoundaryGuard#TOO_LONG_ERROR}；空指令时两句相同。
+		 */
+		private void rejectByGuard(GenerateError violation) {
+			String error = violation.code() == ErrorCode.INSTRUCTION_TOO_LONG ? BoundaryGuard.TOO_LONG_ERROR
+					: violation.detail();
+			ready.add(new GenerationEvent.Result(
+					new GenerateResult(GenerateResult.emptyConfig(), "", "", "", error, List.of(violation))));
+			stage = Stage.DONE;
+		}
+
 		private void fill() {
 			while (ready.isEmpty() && stage != Stage.DONE) {
 				switch (stage) {
@@ -199,7 +246,7 @@ public final class WorkflowGenerator {
 						Optional<GenerateError> violation = BoundaryGuard.check(request.instruction(),
 								request.idealOutput());
 						if (violation.isPresent()) {
-							failWith(List.of(violation.get()));
+							rejectByGuard(violation.get());
 						}
 					}
 					case CATALOGUE -> {
@@ -211,7 +258,7 @@ public final class WorkflowGenerator {
 					}
 					case PLANNER -> {
 						stage = Stage.PLAN;
-						StageOutcome<Map<String, Object>> outcome = runStage("Failed to plan workflow",
+						StageOutcome<Map<String, Object>> outcome = runStage("Planner", "Failed to plan workflow",
 								() -> PlannerStage.runPlanner(new PlannerStage.PlannerInput(request.instruction(),
 										orEmpty(request.idealOutput()), catalogueText, request.knowledgeBases(),
 										request.replyLanguage(), request.llm(), request.modelParameters(),
@@ -248,14 +295,16 @@ public final class WorkflowGenerator {
 					}
 					case BUILDER -> {
 						stage = Stage.FINISH;
-						StageOutcome<Map<String, Object>> outcome = runStage("Failed to build workflow graph", () -> {
+						// builder_started_at（runner.py:844）：构建器启动前计时，完成后记一条 INFO（:872-876）
+						long builderStartedAt = System.nanoTime();
+						StageOutcome<Map<String, Object>> outcome = runStage("Builder", "Failed to build workflow graph",
+								() -> {
 							Map<String, Map<String, Object>> configsById = NodeBuilderStage.runParallelNodeBuilders(
 									new NodeBuilderStage.BuilderInput(request.llm(), request.modelParameters(),
 											request.selectedModel().provider(), request.selectedModel().modelId(),
 											request.selectedModel().mode(), request.instruction(),
-											orEmpty(request.idealOutput()), planNodes, planEdges, catalogueText,
-											catalogue, request.knowledgeBases(), startInputs, nodeOutputs,
-											nodeOutputContracts,
+											orEmpty(request.idealOutput()), planNodes, planEdges, catalogueText, catalogue,
+											request.knowledgeBases(), startInputs, nodeOutputs, nodeOutputContracts,
 											request.replyLanguage(), request.engine(), request.templates(),
 											request.sleeper(), request.nodeBuilderExecutor(),
 											request.nodeBuilderMaxWorkers()));
@@ -266,6 +315,8 @@ public final class WorkflowGenerator {
 						}
 						else {
 							graph = outcome.value();
+							LOGGER.info(String.format(BUILDERS_COMPLETED_LOG, planNodes.size(),
+									(System.nanoTime() - builderStartedAt) / 1_000_000.0));
 						}
 					}
 					case FINISH -> {
@@ -297,7 +348,13 @@ public final class WorkflowGenerator {
 			// 仍然带回整张图，调用方可以调试或抢救（runner.py:905-913）。
 			List<GenerateError> structuralErrors = StructureValidator.validate(graph, request.engine(),
 					validationContext());
-			return structuralErrors.isEmpty() ? result : result.withErrors(structuralErrors);
+			if (structuralErrors.isEmpty()) {
+				return result;
+			}
+			// Dify 的 %s 吃的是 list[dict] 的 repr：[{ 'code': …, 'detail': …, 'node_id': … }]
+			LOGGER.warning(String.format(STRUCTURAL_VALIDATION_FAILED_LOG,
+					PyRepr.repr(structuralErrors.stream().map(GenerateError::toMap).toList())));
+			return result.withErrors(structuralErrors);
 		}
 
 		/**

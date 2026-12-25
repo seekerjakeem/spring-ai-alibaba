@@ -466,7 +466,8 @@ public final class AdminPromptTemplates implements PromptTemplates {
 		}
 	}
 
-	/** 应用模式段：admin 单模式，固定说明 ${sys.query} 与 Start 变量的分工（Dify 的 advanced-chat 段无对应物）。 */	@Override
+	/** 应用模式段：admin 单模式，固定说明 ${sys.query} 与 Start 变量的分工（Dify 的 advanced-chat 段无对应物）。 */
+	@Override
 	public String modeSection() {
 		return "# App mode\n\n"
 				+ "workflow: `${sys.query}` is the user's request. Every other user-supplied value must "

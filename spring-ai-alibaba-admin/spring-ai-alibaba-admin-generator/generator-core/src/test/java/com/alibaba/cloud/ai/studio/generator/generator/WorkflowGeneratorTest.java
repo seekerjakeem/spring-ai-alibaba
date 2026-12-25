@@ -72,7 +72,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * （2524）与 {@code test_tool_hydration_skips_unrelated_nodes_and_can_resolve_from_graph_data}（2646）——
  * 断言的是 {@code provider_id} / {@code paramSchemas} / {@code tool_parameters} / {@code tool_configurations} /
  * {@code params} / {@code output_schema} 六个 admin 没有的键（任务 6 已把其行为按 admin 键映射移植进
- * {@code ToolHydratorTest}，见其类 Javadoc 的"补充说明 F"跳过清单）。</li>
+ * {@code ToolHydratorTest}，见其类 Javadoc 的"补充说明 F"跳过清单）。2524 的<b>端到端形状</b>——工具节点的
+ * Builder 拿到选中条目的身份段、装配后的节点被水合——由 admin 侧的
+ * {@code AdminEndToEndTest::anMcpNodeGetsTheSelectedToolIdentityAndIsHydrated} 覆盖。</li>
+ * <li>{@code TestWorkflowGeneratorVariableReferences::test_sys_query_is_resolved_in_advanced_chat_mode}（3409）——
+ * advanced-chat 模式下 {@code sys.query} 的解析，依赖未移植的 advanced-chat 模式。</li>
+ * <li>{@code TestSoleDeclaredVariable::test_existing_llm_context_placeholder_is_left_untouched}（2143）——断言
+ * {@code _ensure_llm_context_placeholder}，它只被 {@code _insert_multi_retrieval_context_templates}（runner.py:2867，
+ * Dify 专有的 template-transform 合并节点 + {@code {{#context#}}} 占位）使用，全模块未移植。该类其余 4 条
+ * （2116 / 2125 / 2134 / 2138）是引擎直调用例，已在计划 4a 的 {@code DifyEngineTest} 移植，所以不在本类。</li>
  * <li>{@code TestWorkflowGeneratorStream::test_blocking_result_includes_resolved_mode}（5498）——
  * 单模式移植的信封不带 {@code mode} 键（事件里同样不带，见 stream 用例内的注释）。</li>
  * <li>{@code TestWorkflowGeneratorStream::test_stream_and_blocking_results_match} 与
@@ -255,6 +263,8 @@ class WorkflowGeneratorTest {
 
 		private final Supplier<? extends RuntimeException> failure;
 
+		private final Object lock = new Object();
+
 		private boolean fired;
 
 		private int calls;
@@ -264,6 +274,13 @@ class WorkflowGeneratorTest {
 			this.failure = failure;
 		}
 
+		/** 调用次数。Builder 并发调用，读与自增都要过锁（锁只护计数，不包住 {@code base.chat}，否则并发夹具的栅栏会超时）。 */
+		int calls() {
+			synchronized (lock) {
+				return calls;
+			}
+		}
+
 		@Override
 		public String model() {
 			return base.model();
@@ -271,10 +288,12 @@ class WorkflowGeneratorTest {
 
 		@Override
 		public LlmResponse chat(List<Message> messages, Map<String, Object> params) {
-			calls++;
-			if (!fired) {
-				fired = true;
-				throw failure.get();
+			synchronized (lock) {
+				calls++;
+				if (!fired) {
+					fired = true;
+					throw failure.get();
+				}
 			}
 			return base.chat(messages, params);
 		}
@@ -577,14 +596,62 @@ class WorkflowGeneratorTest {
 			assertEquals(1, model.routerCalls.size());
 		}
 
-		/** test_runner.py:313 test_router_exception_falls_back_without_blocking_generation。 */
+	/** test_runner.py:313 test_router_exception_falls_back_without_blocking_generation。 */
 		@Test
 		void routerExceptionFallsBackWithoutBlockingGeneration() {
-			LlmClient model = new AlwaysFailsModel(() -> new RuntimeException("router unavailable"));
+			AlwaysFailsModel model = new AlwaysFailsModel(() -> new RuntimeException("router unavailable"));
 
 			String text = resolve(model, hundredEntries(), "Use an external capability", "", Map.of());
 
 			assertEquals(80, text.split("\n", -1).length);
+			assertEquals(1, model.calls, "the router is attempted exactly once; its failure is not retried");
+		}
+
+		/**
+		 * 路由结果最多取 5 条查询（runner.py:1086 {@code raw_queries[:5]}）。上游没有直接钉这两个上限的用例，
+		 * 这两条是 Java 侧的钉子——任务 7 审查里"去掉上限"的变异在全套件下存活。
+		 */
+		@Test
+		void routerKeepsAtMostFiveQueries() {
+			List<Map<String, Object>> queries = new ArrayList<>();
+			for (int index = 0; index < 7; index++) {
+				queries.add(Map.of("capability", "capability " + index));
+			}
+			RoutingScriptedModel model = new RoutingScriptedModel("{}", Map.of(),
+					Json.write(Map.of("needs_tools", true, "queries", queries)));
+
+			CatalogueRouting.ToolRouterResult routed = CatalogueRouting.runToolRouter(
+					catalogueRequest(model, hundredEntries(), "Use an external capability", "", Map.of()),
+					"Use an external capability", "");
+
+			assertTrue(routed.needsTools());
+			assertEquals(List.of("capability 0", "capability 1", "capability 2", "capability 3", "capability 4"),
+					routed.queries().stream().map(ToolCatalogue.ToolCapabilityQuery::capability).toList());
+		}
+
+		/**
+		 * 每条查询的关键词：先截断到前 8 个、再滤掉非字符串与空白（runner.py:1089-1093 的
+		 * {@code raw_keywords[:8]} 在前、过滤在后——空白项占名额，实测 {@code python3} 同序）。
+		 */
+		@Test
+		void routerSlicesEightKeywordsBeforeDroppingBlanks() {
+			List<String> keywords = new ArrayList<>();
+			for (int index = 0; index < 12; index++) {
+				keywords.add("keyword" + index);
+			}
+			keywords.add(3, "   ");
+			Map<String, Object> routerPayload = Map.of("needs_tools", true,
+					"queries", List.of(Map.of("capability", "quantum melody", "keywords", keywords)));
+			RoutingScriptedModel model = new RoutingScriptedModel("{}", Map.of(), Json.write(routerPayload));
+
+			CatalogueRouting.ToolRouterResult routed = CatalogueRouting.runToolRouter(
+					catalogueRequest(model, hundredEntries(), "Use an external capability", "", Map.of()),
+					"Use an external capability", "");
+
+			assertEquals(1, routed.queries().size());
+			// 前 8 项是 keyword0..2、空白、keyword3..6；空白被滤掉且不补位，所以只剩 7 个
+			assertEquals(List.of("keyword0", "keyword1", "keyword2", "keyword3", "keyword4", "keyword5", "keyword6"),
+					routed.queries().get(0).keywords());
 		}
 
 		/** test_runner.py:331 test_unmatched_router_query_falls_back_to_legacy_prompt（含 caplog 断言）。 */
@@ -1077,6 +1144,10 @@ class WorkflowGeneratorTest {
 			assertEquals("end", end.get("type"));
 			assertEquals(Json.readList("[{\"variable\":\"result\",\"value_selector\":[\"start\",\"announcement\"]}]"),
 					end.get("outputs"));
+			// 上游：{n["id"] for n in nodes} == {"start", "end"}
+			assertEquals(Set.of("start", "end"), ((List<?>) result.config().get("nodes")).stream()
+				.map(node -> String.valueOf(castMap(node).get("id")))
+				.collect(Collectors.toSet()));
 			// 上游断言 [(edge["source"], edge["target"]) …] == [("start","end")]；Java 侧把二元组渲染成
 			// "source|target"，期望值也要按同一种渲染写。
 			assertEquals(List.of("start|end"), edgesOf(result).stream()
@@ -1506,7 +1577,7 @@ class WorkflowGeneratorTest {
 
 			assertEquals("", result.error());
 			// Planner（失败一次 + 重试）+ 两个节点构建器。
-			assertEquals(4, model.calls);
+			assertEquals(4, model.calls());
 		}
 
 		/** test_runner.py:2328 test_gives_up_after_exhausting_transient_retries。 */

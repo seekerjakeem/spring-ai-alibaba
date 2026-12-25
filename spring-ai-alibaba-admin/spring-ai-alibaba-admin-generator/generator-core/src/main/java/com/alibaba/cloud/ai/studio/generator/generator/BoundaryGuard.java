@@ -34,6 +34,12 @@ public final class BoundaryGuard {
 	/** 上游 {@code _MAX_INSTRUCTION_LENGTH}（generator.py 模块常量）。 */
 	public static final int MAX_INSTRUCTION_LENGTH = 10_000;
 
+	/**
+	 * 超长时信封 {@code error} 字段的那句话（generator.py:574）。上游控制器在这里直接拼响应，{@code error} 与
+	 * 结构化的 {@code detail} 是两句不同的话；空指令时两句相同（都是 {@code "Instruction is required"}）。
+	 */
+	public static final String TOO_LONG_ERROR = "Instruction is too long";
+
 	private BoundaryGuard() {
 	}
 
@@ -51,11 +57,16 @@ public final class BoundaryGuard {
 			return Optional.of(GenerateError.of(ErrorCode.EMPTY_INSTRUCTION, "Instruction is required"));
 		}
 		String ideal = idealOutput == null ? "" : idealOutput;
-		if (wanted.length() > MAX_INSTRUCTION_LENGTH || ideal.length() > MAX_INSTRUCTION_LENGTH) {
+		// 上游是 Python 的 len()——数的是码点，不是 UTF-16 码元（5001 个 emoji 在 Python 里是 5001，要放行）
+		if (codePoints(wanted) > MAX_INSTRUCTION_LENGTH || codePoints(ideal) > MAX_INSTRUCTION_LENGTH) {
 			return Optional.of(GenerateError.of(ErrorCode.INSTRUCTION_TOO_LONG,
 					"Instruction and ideal output must each be at most " + MAX_INSTRUCTION_LENGTH + " characters"));
 		}
 		return Optional.empty();
+	}
+
+	private static int codePoints(String text) {
+		return text.codePointCount(0, text.length());
 	}
 
 }

@@ -461,8 +461,9 @@ class StructureValidatorTest {
 
 		/**
 		 * {@code structured_output} 那两条上游用例的夹具（{@code _graph_referencing}）。上游固定写 {@code end}
-		 * 并传 {@code mode="workflow"}；接口不传模式，终止类型由引擎回答（{@code DifyTestEngine} 按
-		 * advanced-chat 语义给 {@code answer}，任务 2 的裁决），所以这里用
+		 * 并传 {@code mode="workflow"}；接口不传模式，终止类型由引擎回答（{@code DifyTestEngine} 现在给
+		 * {@code end}——任务 7 端到端合并时实测上游 129 个用例写 {@code mode="workflow"}，只有 5 个写
+		 * advanced-chat 且都在未移植清单，任务 2 取 advanced-chat 语义的裁决据此作废），所以这里用
 		 * {@link WorkflowEngine#workflowTerminalType()} 建终止节点——只把"终止节点存在"这件事隔离掉，
 		 * 让断言只看引用解析。
 		 */

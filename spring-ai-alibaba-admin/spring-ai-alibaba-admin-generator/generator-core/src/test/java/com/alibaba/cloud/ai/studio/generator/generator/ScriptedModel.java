@@ -131,10 +131,11 @@ public class ScriptedModel implements LlmClient {
 
 	@Override
 	public LlmResponse chat(List<Message> messages, Map<String, Object> params) {
-		calls++;
+		// 计数自增全部在 lock 内：Builder 是并发调用的，锁外的 `calls++` 会丢计数（实测 300 次里丢 2 次）
 		String systemPrompt = messages.get(0).content();
 		if (systemPrompt.toLowerCase(Locale.ROOT).contains("workflow planner")) {
 			synchronized (lock) {
+				calls++;
 				plannerCalls++;
 				plannerMessages = List.copyOf(messages);
 				int index = plannerResponses.isEmpty() ? -1 : Math.min(plannerCalls - 1, plannerResponses.size() - 1);
@@ -149,6 +150,7 @@ public class ScriptedModel implements LlmClient {
 		int callIndex;
 		int nodeCallIndex;
 		synchronized (lock) {
+			calls++;
 			callIndex = builderCalls++;
 			callsByNode.merge(nodeId, 1, Integer::sum);
 			nodeCallIndex = callsByNode.get(nodeId) - 1;
