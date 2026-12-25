@@ -450,4 +450,36 @@ public interface WorkflowEngine {
 	 */
 	Map<String, Object> serialize(Map<String, Object> graph);
 
+	// —— 装配（提示词管线的引擎事实，计划 4b·任务 2） ——
+
+	/**
+	 * 输出名由节点自身配置决定的类型码集合——计划里只有这些类型要在 {@code node_outputs} 里声明输出名，
+	 * 其余类型的输出由引擎固定，声明了也不作数。
+	 * @return 类型码集合
+	 * @see runner.py:225-234 _DECLARABLE_OUTPUT_NODE_TYPES（Dify：code、parameter-extractor、human-input、
+	 * llm、agent、loop）
+	 */
+	Set<String> declarableOutputNodeTypes();
+
+	/**
+	 * 节点是否使用"选定模型"——提示词要带选定模型段（{@code modelSection}）、装配要盖选定模型的类型。
+	 * @param nodeType 类型码
+	 * @return 使用选定模型返回 {@code true}
+	 * @see runner.py:209-216 _MODEL_NODE_TYPES（Dify：llm、question-classifier、parameter-extractor）
+	 */
+	boolean usesSelectedModel(String nodeType);
+
+	/**
+	 * 装配一个节点的 {@code data}：共享三键（type / title / desc）在前，{@code config} 的键在后、
+	 * <b>覆盖</b>同名的共享键（Dify 的 {@code {type, title, desc, **config}}）。
+	 * @param nodeType 节点类型码
+	 * @param title 节点标题（调用方先按 {@code str(label or node_id)} 折算好）
+	 * @param desc 节点描述（{@code str(purpose or "")}）
+	 * @param config 该节点生成的语义配置；{@code null} 按空映射处理
+	 * @return 新建的 {@code data} 映射
+	 * @see runner.py:1750-1762（Dify 的装配；其调用方先剥掉 config 里的 type / title / desc / selected
+	 * 四个共享键再传入）
+	 */
+	Map<String, Object> nodeData(String nodeType, String title, String desc, Map<String, Object> config);
+
 }

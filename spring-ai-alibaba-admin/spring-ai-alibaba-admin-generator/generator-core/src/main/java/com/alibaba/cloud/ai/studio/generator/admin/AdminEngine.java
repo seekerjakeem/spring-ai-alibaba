@@ -599,6 +599,52 @@ public final class AdminEngine implements WorkflowEngine {
 		return AdminNodeShape.serialize(graph);
 	}
 
+	// —— 装配（提示词管线的引擎事实，计划 4b·任务 2） ——
+
+	/**
+	 * admin 里输出名由自身配置决定的类型：{@link AdminNodeTypes#declaresOwnOutputs()} 的码集
+	 * （Script / ParameterExtractor / VariableHandle，与计划 3 的词表对齐）。
+	 */
+	@Override
+	public Set<String> declarableOutputNodeTypes() {
+		return codesMatching(AdminNodeTypes::declaresOwnOutputs);
+	}
+
+	/** admin 里使用选定模型的类型：{@link AdminNodeTypes#usesSelectedModel()}（LLM / Classifier / ParameterExtractor）。 */
+	@Override
+	public boolean usesSelectedModel(String nodeType) {
+		return AdminNodeTypes.fromCode(nodeType).map(AdminNodeTypes::usesSelectedModel).orElse(false);
+	}
+
+	/**
+	 * admin 的装配 {@code data}：共享三键在前、config 键在后覆盖（与 Dify 同式），再保证画布与运行时需要的
+	 * 四个键存在——{@code selected: false}、{@code input_params: []}、{@code output_params: []}、
+	 * {@code node_param: {}}；已有值（含 {@code null}）一律不动，只补缺键。
+	 */
+	@Override
+	public Map<String, Object> nodeData(String nodeType, String title, String desc, Map<String, Object> config) {
+		Map<String, Object> data = new LinkedHashMap<>();
+		data.put("type", nodeType);
+		data.put("title", title);
+		data.put("desc", desc);
+		if (config != null) {
+			data.putAll(config);
+		}
+		if (!data.containsKey("selected")) {
+			data.put("selected", false);
+		}
+		if (!data.containsKey("input_params")) {
+			data.put("input_params", new ArrayList<>());
+		}
+		if (!data.containsKey("output_params")) {
+			data.put("output_params", new ArrayList<>());
+		}
+		if (!data.containsKey("node_param")) {
+			data.put("node_param", new LinkedHashMap<>());
+		}
+		return data;
+	}
+
 	// —— 内部小工具
 
 	/** 失败分支的类型闸门：类型是已知的 admin 类型、且 {@code supportsTryCatch()} 为真。 */

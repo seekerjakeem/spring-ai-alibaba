@@ -107,6 +107,8 @@ public final class DifyTestEngine implements WorkflowEngine {
 	private static final String TYPE_LOOP = "loop";
 	/** 上游测试写进 data.type：test_runner.py:4765、4861、5670。 */
 	private static final String TYPE_DOCUMENT_EXTRACTOR = "document-extractor";
+	/** builder_prompts.py:161 的 snippet 键与 planner 提示词的节点类型清单（runner.py:231 引 BuiltinNodeTypes.AGENT）。 */
+	private static final String TYPE_AGENT = "agent";
 	/** 上游测试写进 data.type：test_runner.py:3546、5016。 */
 	private static final String TYPE_VARIABLE_AGGREGATOR = "variable-aggregator";
 	/**
@@ -164,6 +166,18 @@ public final class DifyTestEngine implements WorkflowEngine {
 
 	/** runner.py 模块级常量（206）：只有这两类 start 输入下面还有东西可寻址。 */
 	private static final Set<String> ADDRESSABLE_START_VARIABLE_TYPES = Set.of("file", "json_object");
+
+	/** runner.py:209-216 {@code _MODEL_NODE_TYPES}（BuiltinNodeTypes.LLM / QUESTION_CLASSIFIER / PARAMETER_EXTRACTOR）。 */
+	private static final Set<String> MODEL_NODE_TYPES = Set.of(TYPE_LLM, TYPE_QUESTION_CLASSIFIER,
+			TYPE_PARAMETER_EXTRACTOR);
+
+	/**
+	 * runner.py:225-234 {@code _DECLARABLE_OUTPUT_NODE_TYPES}（CODE / PARAMETER_EXTRACTOR / HUMAN_INPUT /
+	 * LLM / AGENT / LOOP）；TYPE_AGENT 的字面量证据：builder_prompts.py:161 的 snippet 键与 planner 提示词的
+	 * 节点类型清单（上游测试未覆盖，若字面量有误没有移植测试能发现）。
+	 */
+	private static final Set<String> DECLARABLE_OUTPUT_NODE_TYPES = Set.of(TYPE_CODE, TYPE_PARAMETER_EXTRACTOR,
+			TYPE_HUMAN_INPUT, TYPE_LLM, TYPE_AGENT, TYPE_LOOP);
 
 	/**
 	 * 已知的输出名笔误 → 真实输出（runner.py:2641-2656，键是 (node_type, wrong_name) 二元组，这里拼成一个键）。
@@ -1183,6 +1197,33 @@ public final class DifyTestEngine implements WorkflowEngine {
 		out.put("edges", graph.get("edges"));
 		out.put("viewport", graph.get("viewport") != null ? graph.get("viewport") : new LinkedHashMap<>(DEFAULT_VIEWPORT));
 		return out;
+	}
+
+	// —— 装配（提示词管线的引擎事实，计划 4b·任务 2） ——
+
+	/** runner.py:225-234 {@code _DECLARABLE_OUTPUT_NODE_TYPES}。 */
+	@Override
+	public Set<String> declarableOutputNodeTypes() {
+		return DECLARABLE_OUTPUT_NODE_TYPES;
+	}
+
+	/** runner.py:209-216 {@code _MODEL_NODE_TYPES}。 */
+	@Override
+	public boolean usesSelectedModel(String nodeType) {
+		return MODEL_NODE_TYPES.contains(nodeType);
+	}
+
+	/** runner.py:1757-1762：{@code {type, title, desc, **config}}——config 的键覆盖同名的共享键。 */
+	@Override
+	public Map<String, Object> nodeData(String nodeType, String title, String desc, Map<String, Object> config) {
+		Map<String, Object> data = new LinkedHashMap<>();
+		data.put("type", nodeType);
+		data.put("title", title);
+		data.put("desc", desc);
+		if (config != null) {
+			data.putAll(config);
+		}
+		return data;
 	}
 
 	// —— Dify 两个契约文件的纯函数（native_http_output_contract.py / native_api_output_contract.py） ——
