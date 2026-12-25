@@ -31,7 +31,7 @@ class AdminPromptTemplatesTest {
 		}
 		for (String key : List.of("\"title\"", "\"description\"", "\"app_name\"", "\"icon\"", "\"start_inputs\"",
 				"\"nodes\"", "\"edges\"", "\"node_outputs\"", "\"node_output_contracts\"", "\"label\"", "\"node_type\"",
-				"\"purpose\"", "\"source_handle\"")) {
+				"\"purpose\"", "\"source_handle\"", "\"conversation_variables\"")) {
 			assertTrue(s.contains(key), key);
 		}
 		assertTrue(s.contains("conversation"));
