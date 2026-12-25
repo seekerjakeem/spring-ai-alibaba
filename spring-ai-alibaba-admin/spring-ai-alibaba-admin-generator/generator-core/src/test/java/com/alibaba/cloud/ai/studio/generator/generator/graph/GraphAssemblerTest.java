@@ -1,6 +1,7 @@
 package com.alibaba.cloud.ai.studio.generator.generator.graph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.List;
 import java.util.Map;
@@ -86,6 +87,24 @@ class GraphAssemblerTest {
 			assertEquals("node1", nodes.get(0).get("id"));
 			assertEquals("custom", nodes.get(0).get("type"));
 			assertEquals(List.of("node1|null|node2", "node2|null|node3"), Graphs.endpoints(Graphs.edges(graph)));
+		}
+
+		/**
+		 * 审查 Low-1 的钉子：配置里带来的 {@code selected} 必须被丢掉（四个共享键之一），
+		 * 节点 {@code data} 里的 {@code selected} 只能是引擎默认值的 {@code false}——
+		 * 缺了这条，"pop 掉 selected" 的变异在整套测试下存活。
+		 */
+		@Test
+		void aConfigsSelectedKeyIsDropped() {
+			Map<String, Object> graph = GraphAssembler.assemble(PlanParsing.planNodes(plan()),
+					PlanParsing.planEdges(plan()),
+					Map.of("node1", Json.readMap("{\"selected\":true,\"input_params\":[]}"),
+							"node2", Json.readMap("{\"selected\":true,\"node_param\":{\"prompt_content\":\"p\"}}"),
+							"node3", Json.readMap("{\"selected\":true,\"node_param\":{\"output_type\":\"text\"}}")),
+					engine);
+			for (Map<String, Object> node : Graphs.nodes(graph)) {
+				assertEquals(Boolean.FALSE, Graphs.data(node).get("selected"), String.valueOf(node.get("id")));
+			}
 		}
 
 		/**
