@@ -22,6 +22,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import com.alibaba.cloud.ai.studio.generator.generator.catalog.ToolCatalogue;
+import com.alibaba.cloud.ai.studio.generator.generator.catalog.ToolCatalogueEntry;
 import com.alibaba.cloud.ai.studio.generator.generator.graph.PyRepr;
 import com.alibaba.cloud.ai.studio.generator.generator.text.PyText;
 
@@ -875,6 +877,12 @@ public final class DifyPromptTemplates implements PromptTemplates {
 		return "# Available installed tools (use these exact provider/tool identifiers — "
 				+ "set provider_id and provider_name to the provider portion and "
 				+ "tool_name to the tool portion)\n\n" + catalogueText + "\n\n";
+	}
+
+	/** tool_catalogue.py:620-688 {@code format_tool_builder_context} 的委托（文字与形状都在 ToolCatalogue 里）。 */
+	@Override
+	public String toolBuilderContextSection(ToolCatalogueEntry entry, String nodeType) {
+		return ToolCatalogue.formatToolBuilderContext(entry);
 	}
 
 	/**

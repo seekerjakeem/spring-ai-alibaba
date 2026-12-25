@@ -9,6 +9,8 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.alibaba.cloud.ai.studio.generator.generator.catalog.ToolCatalogueEntry;
+
 /**
  * {@link AdminPromptTemplates}：admin 版 planner / node-builder 提示词。
  *
@@ -82,6 +84,37 @@ class AdminPromptTemplatesTest {
 				List.of(Map.of("kb_id", "2133384050470051841", "name", "Regulations", "description", "公司规章制度")));
 		assertTrue(kb.contains("2133384050470051841") && kb.contains("Regulations"));
 		assertTrue(templates.modeSection().contains("sys.query"));
+	}
+
+	/**
+	 * 工具节点的精确身份段按 admin 的 {@code node_param} 键写身份（MCP：server_code / server_name / tool_name；
+	 * Plugin：plugin_id / plugin_name / tool_id / tool_name），不写 Dify 的 {@code provider_id} 一族。
+	 * 参数段读 admin 条目的 {@code key} / {@code type} / {@code desc} 形状。
+	 */
+	@Test
+	void toolBuilderContextUsesTheAdminIdentityKeys() {
+		ToolCatalogueEntry mcp = new ToolCatalogueEntry("weather_server", "mcp", "forecast", "Forecast",
+				"Get the forecast.", List.of(Map.of("key", "city", "type", "String", "desc", "Target city")),
+				List.of(), Map.of("server_name", "weather"));
+		String mcpSection = templates.toolBuilderContextSection(mcp, "MCP");
+		assertTrue(mcpSection.contains("server_code"), mcpSection);
+		assertTrue(mcpSection.contains("\"server_code\":\"weather_server\""), mcpSection);
+		assertTrue(mcpSection.contains("\"server_name\":\"weather\""), mcpSection);
+		assertTrue(mcpSection.contains("\"tool_name\":\"forecast\""), mcpSection);
+		assertFalse(mcpSection.contains("provider_id"), mcpSection);
+		assertTrue(mcpSection.contains("- city: String — Target city"), mcpSection);
+
+		ToolCatalogueEntry plugin = new ToolCatalogueEntry("some_plugin", "plugin", "encode", "Base64 Encode",
+				"Encode text.", null, null, Map.of("tool_id", "tool-1"));
+		String pluginSection = templates.toolBuilderContextSection(plugin, "Plugin");
+		assertTrue(pluginSection.contains("\"plugin_id\":\"some_plugin\""), pluginSection);
+		assertTrue(pluginSection.contains("\"plugin_name\":\"Base64 Encode\""), pluginSection);
+		assertTrue(pluginSection.contains("\"tool_id\":\"tool-1\""), pluginSection);
+		assertTrue(pluginSection.contains("\"tool_name\":\"encode\""), pluginSection);
+		assertFalse(pluginSection.contains("provider_id"), pluginSection);
+
+		// 非工具类型（理论不可达）退回整份目录措辞，不编造身份键
+		assertTrue(templates.toolBuilderContextSection(mcp, "LLM").contains("# Available installed tools"));
 	}
 
 }

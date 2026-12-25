@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import com.alibaba.cloud.ai.studio.generator.generator.catalog.ToolCatalogueEntry;
+
 /**
  * 提示词的<b>文本来源</b>接缝：所有会进 LLM 提示词的措辞都从这里取，全部只读（不改入参）。
  *
@@ -63,6 +65,20 @@ public interface PromptTemplates {
 	 * @see node_builder_prompts.py:240-249 format_tool_catalogue_section
 	 */
 	String nodeBuilderToolCatalogueSection(String catalogueText);
+
+	/**
+	 * 工具节点解析到某个已安装条目时的精确身份段（Dify 的 {@code format_tool_builder_context}）。
+	 * <p>
+	 * 措辞与字段名按各引擎自己的工具节点形状写：Dify 的身份字段在节点 {@code data} 上
+	 * （{@code provider_id} / {@code tool_name} …），admin 的在 {@code node_param} 里（MCP 的
+	 * {@code server_code} / {@code server_name} / {@code tool_name}，Plugin 的
+	 * {@code plugin_id} / {@code plugin_name} / {@code tool_id} / {@code tool_name}）。
+	 * @param entry 选中的目录条目
+	 * @param nodeType 目标节点的类型码（同一引擎可有多种工具节点，身份键集随类型不同）
+	 * @return 身份段文本
+	 * @see tool_catalogue.py:620-688 format_tool_builder_context
+	 */
+	String toolBuilderContextSection(ToolCatalogueEntry entry, String nodeType);
 
 	/**
 	 * 应用模式段。接口没有 mode 参数（与 DifyTestEngine 的裁决 D1 同源）：实现返回<b>单模式</b>的那一段

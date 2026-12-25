@@ -138,7 +138,7 @@ class NodeBuilderStageTest {
 	/** 上游直调用例的 {@link NodeBuilderStage.BuilderInput}：workflow 模式夹具（provider/model 与上游一致）。 */
 	private static NodeBuilderStage.BuilderInput difyInput(LlmClient model, Map<String, Object> plan, int maxWorkers) {
 		return new NodeBuilderStage.BuilderInput(model, Map.of(), "openai", "gpt-4o", "chat", "Summarize text", "",
-				PlanParsing.planNodes(plan), PlanParsing.planEdges(plan), "", List.of(), List.of(), null, null, null,
+				PlanParsing.planNodes(plan), PlanParsing.planEdges(plan), "", List.of(), List.of(), List.of(), null, null, null,
 				new DifyTestEngine(), DifyPromptTemplates.INSTANCE, Sleeper.DEFAULT, null, maxWorkers);
 	}
 
@@ -156,7 +156,7 @@ class NodeBuilderStageTest {
 	private static NodeBuilderStage.BuilderInput builderInput(Map<String, Object> plan,
 			Map<String, Map<String, Object>> configs) {
 		return new NodeBuilderStage.BuilderInput(null, Map.of(), "9ec8c04a", "GLM-5.3-Flash", "chat", "推荐一个城市的景点",
-				"", PlanParsing.planNodes(plan), PlanParsing.planEdges(plan), "", List.of(), PlanParsing.startInputs(plan),
+				"", PlanParsing.planNodes(plan), PlanParsing.planEdges(plan), "", List.of(), List.of(), PlanParsing.startInputs(plan),
 				null, null, null, new AdminEngine(), new AdminPromptTemplates(), Sleeper.DEFAULT, null, 6);
 	}
 

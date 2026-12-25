@@ -80,14 +80,13 @@ import com.alibaba.cloud.ai.studio.generator.generator.text.PyText;
 public final class ToolHydrator {
 
 	/**
-	 * admin 的工具节点类型码集合（MCP / Plugin）。
+	 * admin 的工具节点类型码集合（MCP / Plugin）——{@link #hydrate(Map, List, List)} 的默认值，
+	 * 供任务 6 的直调用例使用。
 	 *
 	 * <p>
-	 * {@link com.alibaba.cloud.ai.studio.generator.generator.engine.WorkflowEngine} 没有"工具节点类型"这条
-	 * 事实（只有 {@code toolIdentityProblems}），而 {@link PlanParsing#plannedToolSelectorErrors} 需要一个类型
-	 * 集合——这里直接读 admin 词表的 {@link AdminNodeTypes#toolNode()}，与 {@code NodeBuilderStage} 直接读
-	 * {@code AdminNodeTypes} 是同一先例（该包已在 core 模块内，分层检查允许）。任务 7 的流水线在调
-	 * {@code plannedToolSelectorErrors} 时必须传同一个集合，两处判断才一致。
+	 * 流水线（任务 7）走带 {@code toolNodeTypes} 参数的重载，传的是
+	 * {@link com.alibaba.cloud.ai.studio.generator.generator.engine.WorkflowEngine#toolNodeTypes()}——同一张
+	 * 类型表也驱动 Builder 的目录段闸门，两处判断因此出自同一个来源。
 	 */
 	private static final Set<String> TOOL_NODE_TYPES = toolNodeTypes();
 
@@ -95,20 +94,33 @@ public final class ToolHydrator {
 	}
 
 	/**
-	 * 水合图里的工具节点。
+	 * 水合图里的工具节点（工具类型取 admin 词表的 MCP / Plugin）。
 	 * @param graph 内部形状的图（原地修改；{@code null} 原样返回）
 	 * @param planNodes 计划节点；{@code null} 按空列表处理
 	 * @param entries 已安装工具目录；{@code null} / 空目录直接返回（权威选择错误仍会先报出）
 	 * @throws StageSchemaException 计划里有未解析的权威工具选择时（与 Dify 的 {@code _StageSchemaError} 同义）
-	 * @see runner.py:1613-1716
 	 */
 	public static void hydrate(Map<String, Object> graph, List<Map<String, Object>> planNodes,
 			List<ToolCatalogueEntry> entries) {
+		hydrate(graph, planNodes, entries, TOOL_NODE_TYPES);
+	}
+
+	/**
+	 * 水合图里的工具节点。
+	 * @param graph 内部形状的图（原地修改；{@code null} 原样返回）
+	 * @param planNodes 计划节点；{@code null} 按空列表处理
+	 * @param entries 已安装工具目录；{@code null} / 空目录直接返回（权威选择错误仍会先报出）
+	 * @param toolNodeTypes 工具节点的类型码集合（引擎事实，见 {@code WorkflowEngine#toolNodeTypes()}）
+	 * @throws StageSchemaException 计划里有未解析的权威工具选择时（与 Dify 的 {@code _StageSchemaError} 同义）
+	 * @see runner.py:1613-1716
+	 */
+	public static void hydrate(Map<String, Object> graph, List<Map<String, Object>> planNodes,
+			List<ToolCatalogueEntry> entries, Set<String> toolNodeTypes) {
 		List<Map<String, Object>> plan = planNodes == null ? List.of() : planNodes;
 		List<ToolCatalogueEntry> catalogue = entries == null ? List.of() : entries;
 
 		// ① 前置检查（runner.py:1629-1631）：未解析的权威选择在任何图改动之前就失败
-		List<GenerateError> selectionErrors = PlanParsing.plannedToolSelectorErrors(plan, catalogue, TOOL_NODE_TYPES);
+		List<GenerateError> selectionErrors = PlanParsing.plannedToolSelectorErrors(plan, catalogue, toolNodeTypes);
 		if (!selectionErrors.isEmpty()) {
 			throw new StageSchemaException("Tool selection", selectionErrors.get(0).detail());
 		}
@@ -121,7 +133,7 @@ public final class ToolHydrator {
 		Map<String, Map<String, Object>> plannedById = new LinkedHashMap<>();
 		for (Map<String, Object> node : plan) {
 			String id = PyText.strip(pyStr(node.get("id")));
-			if (TOOL_NODE_TYPES.contains(pyStr(node.get("node_type"))) && !id.isEmpty()) {
+			if (toolNodeTypes.contains(pyStr(node.get("node_type"))) && !id.isEmpty()) {
 				plannedById.put(id, node);
 			}
 		}

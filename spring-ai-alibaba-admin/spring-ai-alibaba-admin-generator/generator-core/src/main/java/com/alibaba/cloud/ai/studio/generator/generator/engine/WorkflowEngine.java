@@ -470,6 +470,14 @@ public interface WorkflowEngine {
 	boolean usesSelectedModel(String nodeType);
 
 	/**
+	 * 工具消费节点的类型码集合——工具目录段与工具水合的闸门。
+	 * @return 类型码集合
+	 * @see runner.py:1513-1520（Dify 判 {@code node_type == BuiltinNodeTypes.TOOL}；admin 的工具节点是
+	 * MCP / Plugin 两种）
+	 */
+	Set<String> toolNodeTypes();
+
+	/**
 	 * 装配一个节点的 {@code data}：共享三键（type / title / desc）在前，{@code config} 的键在后、
 	 * <b>覆盖</b>同名的共享键（Dify 的 {@code {type, title, desc, **config}}）。
 	 * @param nodeType 节点类型码

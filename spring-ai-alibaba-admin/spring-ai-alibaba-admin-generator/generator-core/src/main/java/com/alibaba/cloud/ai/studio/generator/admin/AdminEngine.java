@@ -616,6 +616,12 @@ public final class AdminEngine implements WorkflowEngine {
 		return AdminNodeTypes.fromCode(nodeType).map(AdminNodeTypes::usesSelectedModel).orElse(false);
 	}
 
+	/** admin 里消费工具的节点类型：{@link AdminNodeTypes#toolNode()}（MCP / Plugin）。 */
+	@Override
+	public Set<String> toolNodeTypes() {
+		return codesMatching(AdminNodeTypes::toolNode);
+	}
+
 	/**
 	 * admin 的装配 {@code data}：共享三键在前、config 键在后覆盖（与 Dify 同式），再保证画布与运行时需要的
 	 * 四个键存在——{@code selected: false}、{@code input_params: []}、{@code output_params: []}、

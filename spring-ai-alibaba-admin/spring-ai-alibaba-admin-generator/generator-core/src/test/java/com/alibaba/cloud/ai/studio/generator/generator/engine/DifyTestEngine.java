@@ -79,6 +79,8 @@ public final class DifyTestEngine implements WorkflowEngine {
 	// 出处；没有证据的值一个不写（agent、end 等）。
 	/** 上游测试写进 data.type：test_runner.py:4943、5652、6464（"start"）；另见 runner.py:3339 报错文案里的 'start'。 */
 	private static final String TYPE_START = "start";
+	/** 上游测试写进 data.type：test_runner.py:438、1610、2284（"end"）；另见 runner.py:3347 报错文案里的 'end'。 */
+	private static final String TYPE_END = "end";
 	/** 上游测试写进 data.type：test_runner.py:5542 等。 */
 	private static final String TYPE_LLM = "llm";
 	/** 上游测试写进 data.type：test_runner.py:5556。 */
@@ -118,8 +120,6 @@ public final class DifyTestEngine implements WorkflowEngine {
 	 * VariableAssigner: 'variable-assigner'）。上游测试未覆盖此类型，若配对有误没有移植测试能发现。
 	 */
 	private static final String TYPE_LEGACY_VARIABLE_AGGREGATOR = "variable-assigner";
-	/** runner.py:3345：advanced-chat 模式的 terminal_name 字面量（控制者裁决 D1：接口无 mode 参数，按 advanced-chat）。 */
-	private static final String TYPE_ANSWER = "answer";
 
 	// —— 词表与常量 ——
 
@@ -310,12 +310,16 @@ public final class DifyTestEngine implements WorkflowEngine {
 	}
 
 	/**
-	 * runner.py:3343-3348 按模式区分：advanced-chat → answer，否则 end。接口方法没有 mode 参数，按控制者裁决 D1
-	 * 取 advanced-chat 语义返回 answer。
+	 * runner.py:3343-3348 按模式区分：advanced-chat → answer，否则 end。接口方法没有 mode 参数。
+	 * <p>
+	 * 取 <b>workflow</b> 语义返回 {@code end}：上游 129 个用例写 {@code mode="workflow"}（终止节点 {@code end}），
+	 * 只有 5 个写 {@code mode="advanced-chat"}，且它们全部落在未移植清单里。任务 2 的 D1 裁决取 advanced-chat
+	 * 语义，在任务 7 端到端合并时被实测推翻——那会让全部 workflow 用例报
+	 * {@code MISSING_TERMINAL}（本引擎是测试域夹具，只在移植测试里用）。
 	 */
 	@Override
 	public String workflowTerminalType() {
-		return TYPE_ANSWER;
+		return TYPE_END;
 	}
 
 	// —— id ——
@@ -805,10 +809,15 @@ public final class DifyTestEngine implements WorkflowEngine {
 		existing.add(declaration);
 	}
 
-	/** runner.py:3649 的详情格式 {@code {{#node_id.var#}}}。 */
+	/**
+	 * runner.py:3642、3649 报错文案里的引用写法。上游是 f-string 里的字面量
+	 * {@code f"Reference {{#{node_id}.{var}#}} …"}，双写的大括号渲染成<b>单</b>大括号（实测
+	 * {@code python3 -c} 得 {@code Reference {#node2.mystery#} …}），所以这里回 {@code {#id.var#}}
+	 * ——与提示词里的双大括号占位符不是一回事。
+	 */
 	@Override
 	public String referenceDisplay(String nodeId, String variable) {
-		return "{{#" + nodeId + "." + variable + "#}}";
+		return "{#" + nodeId + "." + variable + "#}";
 	}
 
 	/**
@@ -1211,6 +1220,12 @@ public final class DifyTestEngine implements WorkflowEngine {
 	@Override
 	public boolean usesSelectedModel(String nodeType) {
 		return MODEL_NODE_TYPES.contains(nodeType);
+	}
+
+	/** runner.py:1513 的工具类型判定：Dify 只有一个 {@code tool} 类型码。 */
+	@Override
+	public Set<String> toolNodeTypes() {
+		return Set.of(TYPE_TOOL);
 	}
 
 	/** runner.py:1757-1762：{@code {type, title, desc, **config}}——config 的键覆盖同名的共享键。 */

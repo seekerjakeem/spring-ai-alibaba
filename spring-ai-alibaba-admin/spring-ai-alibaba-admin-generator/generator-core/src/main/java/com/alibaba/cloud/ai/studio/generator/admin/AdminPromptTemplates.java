@@ -23,6 +23,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import com.alibaba.cloud.ai.studio.generator.generator.catalog.ToolCatalogueEntry;
 import com.alibaba.cloud.ai.studio.generator.generator.prompts.PromptFormatting;
 import com.alibaba.cloud.ai.studio.generator.generator.prompts.PromptTemplates;
 
@@ -71,6 +74,9 @@ import com.alibaba.cloud.ai.studio.generator.generator.prompts.PromptTemplates;
  * 无状态；默认构造器。装配（user 提示词各段的拼接）在任务 6，本类只给文本来源。
  */
 public final class AdminPromptTemplates implements PromptTemplates {
+
+	/** 身份块的紧凑 JSON（与 {@code AdminNodeSnippets} 同一 Jackson 默认：不转义非 ASCII）。 */
+	private static final ObjectMapper MAPPER = new ObjectMapper();
 
 	/** 角色段；含小写的 {@code workflow planner}（测试夹具靠它识别 Planner 调用）。 */
 	private static final String PLANNER_ROLE = """
@@ -386,8 +392,81 @@ public final class AdminPromptTemplates implements PromptTemplates {
 				+ "takes plugin_id, plugin_name, tool_id and tool_name)\n\n" + catalogueText + "\n\n";
 	}
 
-	/** 应用模式段：admin 单模式，固定说明 ${sys.query} 与 Start 变量的分工（Dify 的 advanced-chat 段无对应物）。 */
+	/**
+	 * 工具节点精确身份段。结构照 Dify {@code format_tool_builder_context}（选中的条目 → 身份块 → 能力 → 参数契约），
+	 * 但身份字段名换成 admin 的 {@code node_param} 键：MCP 是 {@code server_code} / {@code server_name} / {@code tool_name}，
+	 * Plugin 是 {@code plugin_id} / {@code plugin_name} / {@code tool_id} / {@code tool_name}（见
+	 * {@code ToolHydrator} 写入的这些键与 {@link AdminNodeSnippets} 的示例）。
+	 */
 	@Override
+	public String toolBuilderContextSection(ToolCatalogueEntry entry, String nodeType) {
+		AdminNodeTypes type = AdminNodeTypes.fromCode(nodeType).orElse(null);
+		Map<String, Object> identity = new LinkedHashMap<>();
+		List<String> fieldNames;
+		if (type == AdminNodeTypes.MCP) {
+			identity.put("server_code", entry.providerName());
+			identity.put("server_name", extraString(entry, "server_name"));
+			identity.put("tool_name", entry.toolName());
+			fieldNames = List.of("server_code", "server_name", "tool_name");
+		}
+		else if (type == AdminNodeTypes.PLUGIN) {
+			identity.put("plugin_id", entry.providerName());
+			identity.put("plugin_name", entry.toolLabel());
+			identity.put("tool_id", extraString(entry, "tool_id"));
+			identity.put("tool_name", entry.toolName());
+			fieldNames = List.of("plugin_id", "plugin_name", "tool_id", "tool_name");
+		}
+		else {
+			// 引擎回答的工具类型之外（理论不可达）：退回整份目录的措辞，不让身份块编造键名
+			return nodeBuilderToolCatalogueSection(entry.toolEntryIdentifier());
+		}
+		StringBuilder prompt = new StringBuilder("# Selected installed tool\n\n");
+		prompt.append("Copy these identity fields EXACTLY into the node's node_param; do not switch tools or "
+				+ "invent identifiers — ").append(String.join(", ", fieldNames)).append(":\n\n");
+		prompt.append(toCompactJson(identity)).append("\n\n");
+		String description = entry.description() == null ? "" : entry.description().replace("\n", " ").strip();
+		if (!description.isEmpty()) {
+			prompt.append("Capability: ").append(description).append("\n\n");
+		}
+		List<Map<String, Object>> parameters = entry.parameters() == null ? List.of() : entry.parameters();
+		if (!parameters.isEmpty()) {
+			prompt.append("Tool parameters (set each as an input_params entry whose key matches the parameter name):\n\n");
+			for (Map<String, Object> parameter : parameters) {
+				String name = String.valueOf(parameter.get("key") == null ? "" : parameter.get("key")).strip();
+				if (name.isEmpty()) {
+					continue;
+				}
+				String parameterType = String.valueOf(parameter.get("type") == null ? "String" : parameter.get("type"));
+				String description2 = String.valueOf(
+						parameter.get("desc") == null ? "" : parameter.get("desc")).replace("\n", " ").strip();
+				prompt.append("- ").append(name).append(": ").append(parameterType);
+				if (!description2.isEmpty()) {
+					prompt.append(" — ").append(description2);
+				}
+				prompt.append('\n');
+			}
+			prompt.append('\n');
+		}
+		prompt.append("Use upstream variables (${Start_x.var}) for required parameters whenever possible; omit "
+				+ "undeclared parameter names.\n\n");
+		return prompt.toString();
+	}
+
+	private static String extraString(ToolCatalogueEntry entry, String key) {
+		Object value = entry.extra() == null ? null : entry.extra().get(key);
+		return value instanceof String text && !text.isEmpty() ? text : "";
+	}
+
+	private static String toCompactJson(Object value) {
+		try {
+			return MAPPER.writeValueAsString(value);
+		}
+		catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+			throw new IllegalStateException("Cannot serialize tool identity", e);
+		}
+	}
+
+	/** 应用模式段：admin 单模式，固定说明 ${sys.query} 与 Start 变量的分工（Dify 的 advanced-chat 段无对应物）。 */	@Override
 	public String modeSection() {
 		return "# App mode\n\n"
 				+ "workflow: `${sys.query}` is the user's request. Every other user-supplied value must "
