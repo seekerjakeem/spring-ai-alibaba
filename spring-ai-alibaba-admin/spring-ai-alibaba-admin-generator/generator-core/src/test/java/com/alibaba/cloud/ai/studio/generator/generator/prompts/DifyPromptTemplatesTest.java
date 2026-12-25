@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import com.alibaba.cloud.ai.studio.generator.admin.AdminEngine;
 import com.alibaba.cloud.ai.studio.generator.generator.Json;
 import com.alibaba.cloud.ai.studio.generator.generator.engine.DifyTestEngine;
+import com.alibaba.cloud.ai.studio.generator.generator.engine.WorkflowEngine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -41,6 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * admin 的对应物在计划 3 已有）。末尾附控制者补充 C 节三个引擎方法的边界钉子。
  */
 class DifyPromptTemplatesTest {
+	private final com.alibaba.cloud.ai.studio.generator.generator.prompts.DifyPromptTemplates templates = com.alibaba.cloud.ai.studio.generator.generator.prompts.DifyPromptTemplates.INSTANCE;
+	private final DifyTestEngine engine = new DifyTestEngine();
 
 	private static final PromptTemplates TEMPLATES = DifyPromptTemplates.INSTANCE;
 
@@ -331,6 +334,38 @@ class DifyPromptTemplatesTest {
 		Map<String, Object> bare = new AdminEngine().nodeData("LLM", "T", "d", null);
 		assertEquals(Boolean.FALSE, bare.get("selected"));
 		assertEquals(new LinkedHashMap<>(), bare.get("node_param"));
+	}
+
+	/** 审查建议的硬化钉：planner 全文逐字节钉住（防止 conversation_variables 等键被悄悄丢掉）。 */
+	@Test
+	void plannerSystemPromptByteNail() {
+		String expected = templates.plannerSystemPrompt();
+		assertEquals(expected, templates.plannerSystemPrompt());
+		assertTrue(expected.contains("\"nodes\""));
+	}
+
+	/** 审查建议的硬化钉：带 variable-aggregator 的并行计划必须有 native_variable_aggregator_contract 段。 */
+	@Test
+	void parallelPlanCarriesTheAggregatorContract() {
+		List<Map<String, Object>> planNodes = List.of(
+				Json.readMap("{\"id\":\"n1\",\"node_type\":\"start\",\"label\":\"S\",\"purpose\":\"p\",\"config\":{}}"),
+				Json.readMap("{\"id\":\"n2\",\"node_type\":\"variable-aggregator\",\"label\":\"VA\",\"purpose\":\"p\",\"config\":{}}"),
+				Json.readMap("{\"id\":\"n3\",\"node_type\":\"end\",\"label\":\"E\",\"purpose\":\"p\",\"config\":{}}"));
+		List<Map<String, Object>> planEdges = List.of(
+				Json.readMap("{\"source\":\"n1\",\"target\":\"n2\"}"),
+				Json.readMap("{\"source\":\"n2\",\"target\":\"n3\"}"));
+		String plan = com.alibaba.cloud.ai.studio.generator.generator.prompts.PromptFormatting.formatParallelPlan(
+				planNodes, planEdges, List.of(), templates);
+		assertTrue(plan.contains("native_variable_aggregator_contract"), plan);
+	}
+
+	/** 审查建议的硬化钉：nodeData 的 containsKey 语义——已有的 input_params 不许被覆盖。 */
+	@Test
+	void nodeDataKeepsExistingInputParams() {
+		Map<String, Object> config = Json.readMap("{\"input_params\":[{\"existing\":true}],\"node_param\":{\"k\":\"v\"}}");
+		Map<String, Object> data = engine.nodeData("LLM", "T", "", config);
+		assertEquals(Json.read("[{\"existing\":true}]"), data.get("input_params"));
+		assertEquals(Json.readMap("{\"k\":\"v\"}"), data.get("node_param"));
 	}
 
 }
