@@ -4,6 +4,8 @@ Natural language → admin workflow JSON. This module contains the pure-Java gen
 (`generator-core`, no Spring/admin dependencies) and a command-line entry point that turns an
 instruction plus a selected admin model into files you can import into Spring AI Alibaba Admin.
 
+> 中文版「怎么跑」说明（含 DeepSeek 端点覆盖、导入 admin 调试运行）：[`docs/cli-usage.md`](docs/cli-usage.md)
+
 ## Prerequisites
 
 - JDK 17+
