@@ -35,7 +35,7 @@ public final class BoundaryGuard {
 	public static final int MAX_INSTRUCTION_LENGTH = 10_000;
 
 	/**
-	 * 超长时信封 {@code error} 字段的那句话（generator.py:574）。上游控制器在这里直接拼响应，{@code error} 与
+	 * 超长时信封 {@code error} 字段的那句话（generator.py:575）。上游控制器在这里直接拼响应，{@code error} 与
 	 * 结构化的 {@code detail} 是两句不同的话；空指令时两句相同（都是 {@code "Instruction is required"}）。
 	 */
 	public static final String TOO_LONG_ERROR = "Instruction is too long";

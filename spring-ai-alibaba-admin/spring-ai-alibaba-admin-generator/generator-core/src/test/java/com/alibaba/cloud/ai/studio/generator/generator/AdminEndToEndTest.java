@@ -97,11 +97,15 @@ class AdminEndToEndTest {
 		assertEquals(GenerateResult.emptyConfig(), blank.config());
 		GenerateResult tooLong = WorkflowGenerator.generateResult(request(model, List.of(), "x".repeat(10_001)));
 		assertEquals(List.of(ErrorCode.INSTRUCTION_TOO_LONG), codes(tooLong.errors()));
-		// 信封的 error 与结构化的 detail 是两句不同的话（generator.py:571-580：控制器在这里直接拼响应）
+		// 信封的 error 与结构化的 detail 是两句不同的话（generator.py:566-582：控制器在这里直接拼响应）
 		assertEquals("Instruction is too long", tooLong.error());
 		assertEquals("Instruction and ideal output must each be at most 10000 characters",
 				tooLong.errors().get(0).detail());
 		assertEquals(GenerateResult.emptyConfig(), tooLong.config());
+		// 元数据全空（审查 N28）
+		assertEquals("", tooLong.appName());
+		assertEquals("", tooLong.icon());
+		assertEquals("", tooLong.message());
 		assertEquals(0, model.calls);
 	}
 
@@ -161,7 +165,10 @@ class AdminEndToEndTest {
 		assertEquals(4, model.calls);
 	}
 
-	/** {@code MODEL_ERROR} 的 detail 带 {@code _run_stage} 的阶段前缀（runner.py:941）；Planner 失败时不发 Plan 事件。 */
+	/**
+	 * {@code MODEL_ERROR} 的 detail 带 {@code _run_stage} 的阶段前缀（runner.py:941）；Planner 失败时不发
+	 * Plan 事件、Builder 失败时先发 Plan。
+	 */
 	@Test
 	void modelErrorDetailCarriesTheStagePrefix() {
 		GenerateResult planner = WorkflowGenerator.generateResult(request(failing("planner exploded"), "x", ""));
@@ -170,20 +177,7 @@ class AdminEndToEndTest {
 		assertEquals(List.of(), planner.config().get("nodes"));
 
 		ScriptedModel base = new ScriptedModel(PLAN, CONFIGS);
-		LlmClient builderBoom = new LlmClient() {
-			@Override
-			public String model() {
-				return "builder-boom";
-			}
-
-			@Override
-			public LlmResponse chat(List<Message> messages, Map<String, Object> params) {
-				if (messages.get(0).content().toLowerCase(Locale.ROOT).contains("workflow planner")) {
-					return base.chat(messages, params);
-				}
-				throw new RuntimeException("provider exploded");
-			}
-		};
+		LlmClient builderBoom = builderBoomModel(base);
 		List<GenerationEvent> events = new ArrayList<>();
 		WorkflowGenerator.generate(request(builderBoom, "x", "")).forEachRemaining(events::add);
 		assertEquals(2, events.size(), "Plan is still delivered before the builder failure");
@@ -299,8 +293,10 @@ class AdminEndToEndTest {
 		Logger logger = Logger.getLogger(WorkflowGenerator.class.getName());
 		logger.addHandler(handler);
 		try {
-			// ① 模型自己炸了 → MODEL_ERROR，带栈的 SEVERE
+			// ① 模型自己炸了 → MODEL_ERROR，带栈的 SEVERE（Planner 与 Builder 各一次——审查 N09）
 			WorkflowGenerator.generateResult(request(failing("planner exploded"), "x", ""));
+			WorkflowGenerator.generate(request(builderBoomModel(new ScriptedModel(PLAN, CONFIGS)), "x", ""))
+				.forEachRemaining(event -> { });
 			// ② 阶段 JSON 错误 → INVALID_JSON，只记消息的 WARNING
 			ScriptedModel garbage = new ScriptedModel(PLAN, CONFIGS);
 			garbage.plannerResponses = List.of("not json at all", "still not json");
@@ -322,17 +318,26 @@ class AdminEndToEndTest {
 		}
 
 		List<LogRecord> severe = records.stream().filter(r -> r.getLevel() == Level.SEVERE).toList();
-		assertEquals(1, severe.size(), () -> "severe: " + describe(records));
+		assertEquals(2, severe.size(), () -> "severe: " + describe(records));
+		// Planner 先炸（阶段名小写进日志，runner.py:941 的 stage.lower()）
 		assertEquals("Workflow generator: planner step failed", severe.get(0).getMessage());
 		assertTrue(severe.get(0).getThrown() instanceof RuntimeException runtimeException
 				&& "planner exploded".equals(runtimeException.getMessage()), "stack of the model failure");
+		// Builder 阶段的异常也记同一句（阶段名不同——审查 N09）
+		assertEquals("Workflow generator: builder step failed", severe.get(1).getMessage());
+		assertTrue(severe.get(1).getThrown() instanceof RuntimeException runtimeException
+				&& "provider exploded".equals(runtimeException.getMessage()), "stack of the builder failure");
 
 		List<String> warnings = records.stream().filter(r -> r.getLevel() == Level.WARNING)
 			.map(LogRecord::getMessage).toList();
 		assertTrue(warnings.stream().anyMatch(m -> m.startsWith("Workflow generator: Planner JSON invalid: ")),
 				() -> "stage warning: " + warnings);
-		assertTrue(warnings.stream().anyMatch(m -> m.startsWith("Workflow generator: structural validation failed: ")
-				&& m.contains("MISSING_TERMINAL") && m.contains("Workflow must end with at least one 'End' node")),
+		// 整句按上游 repr 钉死：code 是 StrEnum 成员（<EnumName.VALUE: 'VALUE'>），键序 code、detail、node_id
+		assertTrue(warnings.stream().anyMatch(m -> m.equals("Workflow generator: structural validation failed: "
+				+ "[{'code': <WorkflowGenerateErrorCode.MISSING_TERMINAL: 'MISSING_TERMINAL'>, 'detail': "
+				+ "\"Workflow must end with at least one 'End' node\"}, "
+				+ "{'code': <WorkflowGenerateErrorCode.MISSING_SUCCESSOR: 'MISSING_SUCCESSOR'>, 'detail': "
+				+ "\"Node 'LLM_080o' has no successor node\", 'node_id': 'LLM_080o'}]")),
 				() -> "structural warning: " + warnings);
 		assertTrue(records.stream().filter(r -> r.getLevel() == Level.WARNING).noneMatch(r -> r.getThrown() != null),
 				"stage / structural warnings carry no stack");
@@ -424,6 +429,24 @@ class AdminEndToEndTest {
 		assertEquals("weather_server", nodeParam.get("server_code"));
 		assertEquals("weather", nodeParam.get("server_name"));
 		assertEquals("forecast", nodeParam.get("tool_name"));
+	}
+
+	/** Planner 正常、Builder 每次调用都抛的模型（阶段失败的日志与信封用例共用）。 */
+	private static LlmClient builderBoomModel(ScriptedModel base) {
+		return new LlmClient() {
+			@Override
+			public String model() {
+				return "builder-boom";
+			}
+
+			@Override
+			public LlmResponse chat(List<Message> messages, Map<String, Object> params) {
+				if (messages.get(0).content().toLowerCase(Locale.ROOT).contains("workflow planner")) {
+					return base.chat(messages, params);
+				}
+				throw new RuntimeException("provider exploded");
+			}
+		};
 	}
 
 	private static String userPrompt(ScriptedModel model, String nodeId) {

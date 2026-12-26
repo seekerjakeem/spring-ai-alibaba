@@ -17,6 +17,7 @@ package com.alibaba.cloud.ai.studio.generator.generator.catalog;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Logger;
 
@@ -98,7 +99,7 @@ public final class CatalogueRouting {
 			}
 			LOG.info("Workflow generator: tool catalogue selection mode=routed total=" + toolCount + " needs_tools="
 					+ routed.needsTools() + " query_count=" + queryCount + " candidates=" + candidateCount + " pinned="
-					+ selection.pinnedCount() + " elapsed_ms=" + String.format("%.1f", elapsedMillis(startedAt)));
+					+ selection.pinnedCount() + " elapsed_ms=" + String.format(Locale.ROOT, "%.1f", elapsedMillis(startedAt)));
 			return ToolCatalogue.formatToolCatalogue(selection.entries(), null);
 		}
 		catch (RuntimeException e) {
@@ -188,7 +189,7 @@ public final class CatalogueRouting {
 				+ selection.omittedEntries().size() + " pinned=" + selection.pinnedCount() + " limit="
 				+ selection.limit() + " overflow=" + selection.overflowCount() + " omitted_tools="
 				+ formatOmittedToolPreview(selection.omittedEntries()) + " elapsed_ms="
-				+ String.format("%.1f", elapsedMillis(startedAt)));
+				+ String.format(Locale.ROOT, "%.1f", elapsedMillis(startedAt)));
 	}
 
 	/** 上游 {@code _format_omitted_tool_preview}（runner.py:536-542）。 */

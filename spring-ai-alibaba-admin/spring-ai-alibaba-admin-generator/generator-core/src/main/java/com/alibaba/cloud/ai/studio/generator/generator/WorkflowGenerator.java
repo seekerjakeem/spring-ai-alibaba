@@ -139,8 +139,9 @@ public final class WorkflowGenerator {
 	 * （LLM 调用本身炸了——鉴权、配额、网络——调用方通常按重试提示处理）。
 	 *
 	 * <p>
-	 * 两条日志与上游同款：阶段错误记 WARNING（只带异常自己的消息，阶段异常的消息里本来就不含响应原文）；
-	 * 其它异常带栈记 SEVERE。
+	 * 两条日志与上游同款：阶段错误记 WARNING，只带异常自己的消息（阶段异常的消息可能含<b>出错条目</b>的 repr，
+	 * 如 {@code duplicate node id: 'node1'}——与上游 runner.py:1329-1350 同款；解析失败那条只记异常类名，
+	 * 响应原文不进日志）；其它异常带栈记 SEVERE。
 	 * @param stage 阶段名（{@code "Planner"} / {@code "Builder"}），只进日志
 	 * @param failureFallbackMessage 其它异常的信封 detail 前缀
 	 * @param run 这一段要做的事
@@ -156,7 +157,8 @@ public final class WorkflowGenerator {
 			return StageOutcome.error(GenerateError.of(LlmInvoker.stageErrorToEnvelopeCode(e), e.getMessage()));
 		}
 		catch (Exception e) {
-			String cause = e.getMessage() == null ? e.toString() : e.getMessage();
+			// Python 的 f"…: {e}" 对没有消息的异常拼出空串（str(e) == ""），不带类名
+			String cause = e.getMessage() == null ? "" : e.getMessage();
 			LOGGER.log(Level.SEVERE, String.format(STAGE_FAILED_LOG, stage.toLowerCase(Locale.ROOT)), e);
 			return StageOutcome.error(GenerateError.of(ErrorCode.MODEL_ERROR, failureFallbackMessage + ": " + cause));
 		}
@@ -226,7 +228,7 @@ public final class WorkflowGenerator {
 		}
 
 		/**
-		 * 边界守卫拒绝。上游这一支在控制器里直接拼响应（generator.py:568-581），信封的 {@code error} <b>不是</b>
+		 * 边界守卫拒绝。上游这一支在控制器里直接拼响应（generator.py:566-582），信封的 {@code error} <b>不是</b>
 		 * 各条 {@code detail} 的拼接：超长时是 {@link BoundaryGuard#TOO_LONG_ERROR}；空指令时两句相同。
 		 */
 		private void rejectByGuard(GenerateError violation) {
@@ -295,7 +297,8 @@ public final class WorkflowGenerator {
 					}
 					case BUILDER -> {
 						stage = Stage.FINISH;
-						// builder_started_at（runner.py:844）：构建器启动前计时，完成后记一条 INFO（:872-876）
+						// builder_started_at（runner.py:844）：构建器启动前计时。完成日志（:872-876）在 _run_stage 返回后
+						// 无条件记——构建器失败也记，先于失败分支。
 						long builderStartedAt = System.nanoTime();
 						StageOutcome<Map<String, Object>> outcome = runStage("Builder", "Failed to build workflow graph",
 								() -> {
@@ -310,13 +313,14 @@ public final class WorkflowGenerator {
 											request.nodeBuilderMaxWorkers()));
 							return GraphAssembler.assemble(planNodes, planEdges, configsById, request.engine());
 						});
+						// %.1f 固定用点号（Python 的浮点格式化不看 locale）
+						LOGGER.info(String.format(Locale.ROOT, BUILDERS_COMPLETED_LOG, planNodes.size(),
+								(System.nanoTime() - builderStartedAt) / 1_000_000.0));
 						if (outcome.error() != null) {
 							failWith(List.of(outcome.error()));
 						}
 						else {
 							graph = outcome.value();
-							LOGGER.info(String.format(BUILDERS_COMPLETED_LOG, planNodes.size(),
-									(System.nanoTime() - builderStartedAt) / 1_000_000.0));
 						}
 					}
 					case FINISH -> {
@@ -351,10 +355,33 @@ public final class WorkflowGenerator {
 			if (structuralErrors.isEmpty()) {
 				return result;
 			}
-			// Dify 的 %s 吃的是 list[dict] 的 repr：[{ 'code': …, 'detail': …, 'node_id': … }]
-			LOGGER.warning(String.format(STRUCTURAL_VALIDATION_FAILED_LOG,
-					PyRepr.repr(structuralErrors.stream().map(GenerateError::toMap).toList())));
+			// Dify 的 %s 吃的是 list[dict] 的 repr；code 是 StrEnum 成员，repr 是 <EnumName.VALUE: 'VALUE'>
+			// （CPython 3.12.13 / 3.15.2 实测一致，上游要求 ~=3.13.0）
+			LOGGER.warning(String.format(STRUCTURAL_VALIDATION_FAILED_LOG, reprStructuralErrors(structuralErrors)));
 			return result.withErrors(structuralErrors);
+		}
+
+		/**
+		 * 结构校验错误列表的 Python {@code repr}——{@code _err} 的键序是 {@code code, detail, node_id}（node_id
+		 * 只在设置时出现），{@code code} 是 {@code StrEnum} 成员（runner.py:302-307 与
+		 * {@code types.py:33 WorkflowGenerateErrorCode(StrEnum)}）。整句供结构校验失败的 WARNING 用。
+		 */
+		private static String reprStructuralErrors(List<GenerateError> errors) {
+			StringBuilder out = new StringBuilder("[");
+			boolean first = true;
+			for (GenerateError error : errors) {
+				if (!first) {
+					out.append(", ");
+				}
+				first = false;
+				out.append("{'code': <WorkflowGenerateErrorCode.").append(error.code().name()).append(": '")
+						.append(error.code().name()).append("'>, 'detail': ").append(PyRepr.repr(error.detail()));
+				if (error.nodeId() != null) {
+					out.append(", 'node_id': ").append(PyRepr.repr(error.nodeId()));
+				}
+				out.append('}');
+			}
+			return out.append(']').toString();
 		}
 
 		/**

@@ -30,6 +30,11 @@ import java.util.stream.Collectors;
  * {@code errors} 则带着机器可读的错误码，并把错误落到具体节点上。
  *
  * <p>
+ * <b>唯一的例外</b>是入口的边界守卫拒绝（指令超长）：上游那一支在控制器里直接拼响应
+ * （generator.py:573-582），{@code error} 是 {@code "Instruction is too long"} 而不是 detail 的拼接；
+ * 见 {@code WorkflowGenerator} 的 {@code rejectByGuard}。
+ *
+ * <p>
  * 与 Dify 的两处差别：图放在 {@code config} 里（admin 的 {@code {nodes, edges, global_config}}，不是 Dify 的
  * {@code graph} 与 {@code viewport}）；本类型是不可变的 record，{@link #withErrors} 返回新实例，不就地修改。
  *
@@ -38,7 +43,7 @@ import java.util.stream.Collectors;
  * @param appName 应用名，来自 Planner 输出的 {@code app_name}；Planner 没给时为空串
  * @param icon 应用图标，来自 Planner 输出的 {@code icon}；Planner 没给时为空串
  * @param message 给用户看的说明，来自 Planner 输出的 {@code description}
- * @param error 全部 {@code errors[].detail} 用 {@code "; "} 拼成的说明；成功时为空串
+ * @param error 全部 {@code errors[].detail} 用 {@code "; "} 拼成的说明；成功时为空串（边界守卫超长是例外，见类注释）
  * @param errors 结构化错误；成功时为空列表
  * @see types.py:188-212 WorkflowGenerateResultDict（core/workflow/generator）
  * @see runner.py:315-324 _empty_result
