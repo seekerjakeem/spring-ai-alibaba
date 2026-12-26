@@ -56,27 +56,20 @@ public record WorkspaceResources(List<Map<String, Object>> models, List<Map<Stri
 			"tool_label", "description", "parameters", "outputs");
 
 	/**
-	 * 读导出文件（§11 格式）。相对路径先按字面找，找不到再试工作目录上一级的同尾路径——surefire 的工作目录
-	 * 是模块目录（generator-core），导出文件在其上一级的 {@code docs/} 下，CLI 从仓库根跑时字面路径直接命中。
+	 * 读导出文件（§11 格式）。路径按字面读取——不做「找不到就试上一级」的隐式回退（那会掩盖路径笔误）；
+	 * surefire 的工作目录是模块目录（generator-core），测试传 {@code ../docs/workspace-resources.json}。
 	 * @param json 导出文件路径
 	 * @return 解析好的资源目录；缺失的顶层键按空列表处理
 	 */
 	public static WorkspaceResources load(Path json) {
-		Path file = json;
-		if (!Files.isRegularFile(file)) {
-			Path fromParent = Path.of("..").resolve(json).normalize();
-			if (Files.isRegularFile(fromParent)) {
-				file = fromParent;
-			}
-		}
 		try {
-			Map<String, Object> root = MAPPER.readValue(Files.readString(file), new TypeReference<>() {
+			Map<String, Object> root = MAPPER.readValue(Files.readString(json), new TypeReference<>() {
 			});
 			return new WorkspaceResources(maps(root.get("models")), maps(root.get("knowledge_bases")),
 					tools(root.get("tools")), maps(root.get("app_components")));
 		}
 		catch (IOException e) {
-			throw new UncheckedIOException("failed to read workspace resources: " + file, e);
+			throw new UncheckedIOException("failed to read workspace resources: " + json, e);
 		}
 	}
 
@@ -88,7 +81,8 @@ public record WorkspaceResources(List<Map<String, Object>> models, List<Map<Stri
 	/**
 	 * 已安装工具的身份键，供 {@link ValidationContext#installedTools()}：与 admin 引擎
 	 * {@code AdminEngine#toolIdentityProblems} 生成的节点身份同款——{@code mcp:<server_code>/<tool>}、
-	 * {@code plugin:<plugin_id>/<tool>}（注意不是 {@link ToolCatalogue#installedToolKeys} 的提示词侧
+	 * {@code plugin:<plugin_id>/<tool>}（注意不是
+	 * {@link com.alibaba.cloud.ai.studio.generator.generator.catalog.ToolCatalogue#installedToolKeys} 的提示词侧
 	 * {@code provider/tool} 显示键，那套不带类型前缀）。
 	 */
 	public List<String> installedToolKeys() {

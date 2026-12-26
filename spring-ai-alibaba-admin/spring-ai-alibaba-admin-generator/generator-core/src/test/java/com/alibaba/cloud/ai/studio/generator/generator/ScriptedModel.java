@@ -32,10 +32,11 @@ import com.alibaba.cloud.ai.studio.generator.llm.LlmClient;
  * {@code _ParallelBuilderModel}（test_runner.py:466-529）的移植，任务 5–7 的上游移植测试共用。
  *
  * <p>
- * 识别规则与上游一致：system 提示词含小写 {@code workflow planner} 即 Planner 调用；否则把全部消息正文按
- * {@code "\n"} 连起来，按 {@code id=<节点 id>, type=} 找到目标节点（上游夹具找的是 {@code id=<id>}，这里按计划
- * "测试辅助"一节取更精确的 {@code id=<id>, type=}，对上游夹具的节点 id 两种写法同样命中）。响应都是零用量的
- * 假结果（上游的 {@code _llm_result} 只带正文）。
+ * 识别规则与上游一致：system 提示词含小写 {@code workflow planner} 即 Planner 调用；否则在全部消息里找到带
+ * {@code # Target node} 段的那条 Builder 提示词，只在该段里按 {@code id=<节点 id>, type=} 找到目标节点（上游夹具找的是
+ * {@code id=<id>}，这里按计划 "测试辅助"一节取更精确的 {@code id=<id>, type=}，对上游夹具的节点 id 两种写法同样命中；
+ * 不在全提示词里找是避免 {@code # Declared outputs} 段列出其它节点 id 时串节点）。响应都是零用量的假结果
+ * （上游的 {@code _llm_result} 只带正文）。
  *
  * <p>
  * 暴露给测试的能力：{@link #plannerCalls}、{@link #builderCalls}、{@link #calls}（Planner + Builder 总调用数）、

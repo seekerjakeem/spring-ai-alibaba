@@ -15,12 +15,17 @@
  */
 package com.alibaba.cloud.ai.studio.generator.generator.builder;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.alibaba.cloud.ai.studio.generator.generator.graph.ValidationContext;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -35,7 +40,7 @@ class WorkspaceResourcesTest {
 
 	/** surefire 的工作目录是模块目录（generator-core），导出文件在其上一级的 docs/ 下。 */
 	private static WorkspaceResources loadExport() {
-		return WorkspaceResources.load(Path.of("docs/workspace-resources.json"));
+		return WorkspaceResources.load(Path.of("../docs/workspace-resources.json"));
 	}
 
 	@Test
@@ -70,6 +75,40 @@ class WorkspaceResourcesTest {
 		assertNull(empty.validationContext().installedTools()); // null = 不做目录类检查
 		assertNull(empty.validationContext().knowledgeBaseIds());
 		assertNull(empty.validationContext().modelKeys());
+	}
+
+	/**
+	 * 有目录时：模型键是 {@code provider/model_id}（不是 model 名或 provider 名），校验上下文三个集合都非 null——
+	 * {@code installedTools} 等于 {@code installedToolKeys()}（带 mcp:/plugin: 前缀的身份键），知识库与模型键来自
+	 * 同一次读取（CLI 的目录类校验就靠它）。
+	 */
+	@Test
+	void modelKeysAndValidationContextComeFromTheCatalogue() {
+		WorkspaceResources resources = loadExport();
+		assertEquals(20, resources.modelKeys().size());
+		assertTrue(resources.modelKeys().contains("9ec8c04a/GLM-5.3-Flash"));
+		assertTrue(resources.modelKeys().contains("Tongyi/qwen-max"));
+
+		ValidationContext ctx = resources.validationContext();
+		assertEquals(Set.copyOf(resources.installedToolKeys()), ctx.installedTools());
+		assertEquals(Set.of("2133384050470051841"), ctx.knowledgeBaseIds());
+		assertEquals(resources.modelKeys(), ctx.modelKeys());
+	}
+
+	/**
+	 * 有目录但一件工具都没有：{@code installedTools} 是<b>空集合</b>而不是 {@code null}——「没有工具可用」与
+	 * 「没给目录、不做这项检查」语义不同（前者会让任何工具节点被拒）。
+	 */
+	@Test
+	void aCatalogueWithModelsOnlyStillChecksTools(@TempDir Path dir) throws IOException {
+		Path file = dir.resolve("catalogue.json");
+		Files.writeString(file, "{\"models\":[{\"provider\":\"p\",\"model_id\":\"m\",\"mode\":\"chat\"}]}");
+		WorkspaceResources resources = WorkspaceResources.load(file);
+		assertTrue(resources.hasCatalogue());
+		ValidationContext ctx = resources.validationContext();
+		assertEquals(Set.of(), ctx.installedTools());
+		assertEquals(Set.of("p/m"), ctx.modelKeys());
+		assertEquals(Set.of(), ctx.knowledgeBaseIds());
 	}
 
 }

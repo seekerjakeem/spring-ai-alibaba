@@ -102,8 +102,9 @@ class BuilderLoopTest {
 
 	@Test
 	void generatorModelDrivesTheCallsWhileNodesKeepTheSelectedModel() {
-		// 夹具的 model() 恒为 "generator-model"（驱动生成）；selectedModel 是另一个模型（写进节点）
+		// 夹具的 model() 是驱动生成的模型名；selectedModel 是另一个模型（写进节点），两者不混
 		ScriptedModel model = new ScriptedModel(AdminFixtures.PLAN, AdminFixtures.CONFIGS);
+		model.modelName = "generator-model";
 		GenerationRequest req = AdminFixtures.request(model, List.of(), "推荐一个城市的景点",
 				new ModelSelection("p", "selected-model", "chat"));
 		GenerateResult result = BuilderLoop.run(req).result();
@@ -115,8 +116,8 @@ class BuilderLoopTest {
 		assertEquals("selected-model", ((Map<?, ?>) nodeParam.get("model_config")).get("model_id"));
 		String builderPrompt = model.messagesByNode.get("node2").get(0).get(1).content();
 		assertTrue(builderPrompt.contains("selected-model"), builderPrompt); // Builder 的 "Selected model" 段
-		// 驱动生成的模型是夹具本身（固定名）；选定模型只出现在节点的 model_config 与提示词里——两者不混
-		assertEquals("scripted", model.model());
+		// 驱动生成的模型是夹具本身（由 modelName 给出）；选定模型只出现在节点的 model_config 与提示词里
+		assertEquals("generator-model", model.model());
 	}
 
 	@Test
@@ -129,6 +130,34 @@ class BuilderLoopTest {
 		assertEquals(ErrorCode.MODEL_ERROR, loop.attempts().get(0).errors().get(0).code());
 		assertTrue(loop.attempts().get(0).errors().get(0).detail().startsWith("Failed to plan workflow: "),
 				loop.attempts().get(0).errors().get(0).detail());
+	}
+
+	/**
+	 * {@code terminalRetryInstruction} 的回退与指引触发：{@code errors} 空时用 {@code error} 字段；两者都空时用
+	 * {@code "the generated graph had no nodes"}；只有含 {@code UNRESOLVED_REFERENCE} 才追加指引——按错误<b>码</b>
+	 * 触发，别的码（如 MISSING_TERMINAL）不触发。
+	 */
+	@Test
+	void retryInstructionFallsBackToErrorAndOnlyGuidesUnresolvedReference() {
+		Map<String, Object> graph = Map.of("nodes", List.of(Map.of("id", "n1")));
+
+		String fromError = BuilderLoop.terminalRetryInstruction("do it",
+				new GenerateResult(graph, "", "", "", "the planner said no", List.of()));
+		assertTrue(fromError.startsWith("Your previous attempt was rejected:\nthe planner said no\n\n"), fromError);
+		assertFalse(fromError.contains("For every UNRESOLVED_REFERENCE error above"), fromError);
+		assertTrue(fromError.endsWith("\n\ndo it"), fromError);
+
+		String empty = BuilderLoop.terminalRetryInstruction("do it",
+				new GenerateResult(graph, "", "", "", "", List.of()));
+		assertTrue(empty.startsWith("Your previous attempt was rejected:\nthe generated graph had no nodes\n\n"),
+				empty);
+		assertFalse(empty.contains("For every UNRESOLVED_REFERENCE error above"), empty);
+
+		String otherCode = BuilderLoop.terminalRetryInstruction("do it", new GenerateResult(graph, "", "", "", "x",
+				List.of(GenerateError.of(ErrorCode.MISSING_TERMINAL, "no end"))));
+		assertTrue(otherCode.startsWith("Your previous attempt was rejected:\n- MISSING_TERMINAL: no end\n\n"),
+				otherCode);
+		assertFalse(otherCode.contains("For every UNRESOLVED_REFERENCE error above"), otherCode);
 	}
 
 	/**
