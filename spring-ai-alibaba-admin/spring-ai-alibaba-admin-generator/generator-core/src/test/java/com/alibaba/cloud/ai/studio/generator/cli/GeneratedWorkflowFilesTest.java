@@ -36,6 +36,9 @@ class GeneratedWorkflowFilesTest {
 		assertTrue(config.split("\n").length > 3, config);
 		assertTrue(config.contains("\n  "), config);
 		assertTrue(result.contains("\"errors\""));
+		// result.json 也是美化缩进（复审 Low：只钉了 config.json 的缩进，result.json 去美化的变异存活）
+		assertTrue(result.split("\n").length > 3, result);
+		assertTrue(result.contains("\n  "), result);
 		// result.json 键序：config → app_name → icon → message → error → errors
 		assertTrue(result.indexOf("\"config\"") < result.indexOf("\"app_name\"")
 				&& result.indexOf("\"app_name\"") < result.indexOf("\"icon\"")
