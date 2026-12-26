@@ -104,15 +104,27 @@ public final class BuilderLoop {
 	 * @return 循环结果；{@code succeeded()} 为假时 {@code result()} 是最后一次的失败信封
 	 */
 	public static BuilderLoopResult run(GenerationRequest request) {
+		return run(request, MAX_GENERATION_ATTEMPTS);
+	}
+
+	/**
+	 * 带尝试预算的重载：{@code maxAttempts} 被钳到 {@code [1, MAX_GENERATION_ATTEMPTS]}，其余行为同
+	 * {@link #run(GenerationRequest)}。
+	 * @param request 生成请求
+	 * @param maxAttempts 期望的尝试次数上限（CLI 的 {@code --max-attempts}）
+	 * @return 循环结果
+	 */
+	public static BuilderLoopResult run(GenerationRequest request, int maxAttempts) {
+		int budget = Math.max(1, Math.min(maxAttempts, MAX_GENERATION_ATTEMPTS));
 		List<Attempt> attempts = new ArrayList<>();
 		GenerateResult result = null;
-		for (int attempt = 1; attempt <= MAX_GENERATION_ATTEMPTS; attempt++) {
+		for (int attempt = 1; attempt <= budget; attempt++) {
 			String instruction = attempt == 1 ? request.instruction()
 					: terminalRetryInstruction(request.instruction(), result);
 			result = WorkflowGenerator.generateResult(request.withInstruction(instruction));
 			attempts.add(new Attempt(attempt, result));
 			// 每次尝试都记一条 INFO（第几次、错误码列表）；成功时列表为空，不说"rejected"
-			LOGGER.info("Workflow generator: attempt " + attempt + "/" + MAX_GENERATION_ATTEMPTS + " finished, "
+			LOGGER.info("Workflow generator: attempt " + attempt + "/" + budget + " finished, "
 					+ "error codes: " + errorCodes(result));
 			if (!rejected(result)) {
 				return new BuilderLoopResult(result, List.copyOf(attempts), true);

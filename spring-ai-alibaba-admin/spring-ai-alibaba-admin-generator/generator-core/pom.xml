@@ -46,4 +46,17 @@
         </dependency>
     </dependencies>
 
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <mainClass>com.alibaba.cloud.ai.studio.generator.cli.GenerateWorkflowCli</mainClass>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
 </project>
