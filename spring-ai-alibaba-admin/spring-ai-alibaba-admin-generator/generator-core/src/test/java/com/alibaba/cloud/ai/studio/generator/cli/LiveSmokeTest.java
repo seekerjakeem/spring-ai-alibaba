@@ -102,10 +102,15 @@ class LiveSmokeTest {
 						+ ", errors=" + errors + ", output dir: " + reportedDir + ")";
 				assertEquals(0, code, failureMessage);
 				assertTrue(errors != null && errors.isEmpty(), failureMessage);
+				// 打印出来的这两项也钉一下：CLI 的 "Attempt N/M" 格式或 result.json 的形状回归时，
+				// 解析会静默成 0 / -1，测试不该仍然绿（审查 Low ①）
+				assertTrue(attempts >= 1, failureMessage + " (attempts=" + attempts + ")");
+				assertTrue(nodes >= 1, failureMessage + " (nodes=" + nodes + ")");
 				successes++;
 			}
 		}
-		assertEquals(6, successes);
+		// 成功数由夹具本身决定（指令条数 × 每条次数），不是硬编码的 6（审查 Low ②）
+		assertEquals(DIFY_RECOMMENDED.size() * RUNS_PER_INSTRUCTION, successes);
 	}
 
 	private static String envOr(String name, String fallback) {
