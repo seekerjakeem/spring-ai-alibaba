@@ -178,6 +178,44 @@ class BuilderLoopTest {
 		assertFalse(BuilderLoop.rejected(new GenerateResult(nonEmptyGraph, "", "", "", "", List.of())));
 	}
 
+	/**
+	 * 边界守卫的两类错误是终态：不重试。空白指令包装进纠正指令后不再空白，重试会绕过守卫白调一轮模型
+	 * （审查实测：第 1 次 EMPTY_INSTRUCTION、第 2 次成功；clamp + 终态判定是修复）。
+	 */
+	@Test
+	void boundaryErrorsAreNotRetried() {
+		ScriptedModel blank = new ScriptedModel(AdminFixtures.PLAN, AdminFixtures.CONFIGS);
+		BuilderLoop.BuilderLoopResult blankLoop = BuilderLoop.run(
+				AdminFixtures.request(blank, List.of(), "   ", AdminFixtures.SELECTION));
+		assertFalse(blankLoop.succeeded());
+		assertEquals(1, blankLoop.attempts().size());
+		assertEquals(List.of(ErrorCode.EMPTY_INSTRUCTION), codes(blankLoop.result().errors()));
+		assertEquals(0, blank.calls);
+
+		ScriptedModel tooLong = new ScriptedModel(AdminFixtures.PLAN, AdminFixtures.CONFIGS);
+		BuilderLoop.BuilderLoopResult longLoop = BuilderLoop.run(
+				AdminFixtures.request(tooLong, List.of(), "x".repeat(10_001), AdminFixtures.SELECTION));
+		assertFalse(longLoop.succeeded());
+		assertEquals(1, longLoop.attempts().size());
+		assertEquals(List.of(ErrorCode.INSTRUCTION_TOO_LONG), codes(longLoop.result().errors()));
+		assertEquals(0, tooLong.calls);
+	}
+
+	/** 带预算的重载把 {@code maxAttempts} 钳到 {@code [1, 3]}：0→1、99→3，中间值原样。 */
+	@Test
+	void attemptBudgetIsClampedToOneThroughThree() {
+		int[][] cases = { { 0, 1 }, { 1, 1 }, { 2, 2 }, { 3, 3 }, { 99, 3 } };
+		for (int[] c : cases) {
+			ScriptedModel model = new ScriptedModel(AdminFixtures.SCRIPT_PLAN, AdminFixtures.SCRIPT_CONFIGS);
+			model.responsesByNode = Map.of("node2", List.of(BAD_SCRIPT_CONFIG));
+			BuilderLoop.BuilderLoopResult loop = BuilderLoop.run(
+					AdminFixtures.request(model, List.of(), SCRIPT_INSTRUCTION, AdminFixtures.SELECTION), c[0]);
+			assertFalse(loop.succeeded(), "budget " + c[0]);
+			assertEquals(c[1], loop.attempts().size(), "budget " + c[0]);
+			assertEquals(c[1], model.plannerCalls, "budget " + c[0]);
+		}
+	}
+
 	private static List<ErrorCode> codes(List<GenerateError> errors) {
 		return errors.stream().map(GenerateError::code).toList();
 	}

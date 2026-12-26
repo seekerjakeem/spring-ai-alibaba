@@ -42,4 +42,19 @@ class ApiKeyResolverTest {
 		assertFalse(ApiKeyResolver.resolve(settings, file, name -> null).isBlank());
 	}
 
+	/** 坏掉的 settings JSON、空白的环境变量都跳过该来源；密钥文件的空白被去掉。 */
+	@Test
+	void malformedSettingsAndBlankEnvFallThrough(@TempDir Path dir) throws Exception {
+		Path badSettings = dir.resolve("bad.json");
+		Files.writeString(badSettings, "{not json");
+		Path file = dir.resolve("key");
+		Files.writeString(file, "  secret-from-file  \n");
+		// env 返回空白 → 跳过 → settings 坏 JSON → 跳过 → 用文件（trim）
+		assertEquals("secret-from-file", ApiKeyResolver.resolve(badSettings, file, name -> "   "));
+		// settings 的 token 是空白串 → 跳过 → 用文件
+		Path blankSettings = dir.resolve("blank.json");
+		Files.writeString(blankSettings, "{\"env\":{\"ANTHROPIC_AUTH_TOKEN\":\"   \"}}");
+		assertEquals("secret-from-file", ApiKeyResolver.resolve(blankSettings, file, name -> null));
+	}
+
 }

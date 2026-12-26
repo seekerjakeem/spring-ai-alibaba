@@ -129,8 +129,19 @@ public final class BuilderLoop {
 			if (!rejected(result)) {
 				return new BuilderLoopResult(result, List.copyOf(attempts), true);
 			}
+			// 边界守卫的两类错误是终态：指令本身不合法，包装成纠正指令再试只会绕过守卫（实测空白指令
+			// 第 2 次会以包装后的非空指令通过 BoundaryGuard，白调一轮模型）
+			if (terminalBoundaryError(result)) {
+				return new BuilderLoopResult(result, List.copyOf(attempts), false);
+			}
 		}
 		return new BuilderLoopResult(result, List.copyOf(attempts), false);
+	}
+
+	/** 指令级错误（空指令 / 超长）：重试无意义——纠正指令包装后同样不合法，只会在守卫处绕一圈。 */
+	private static boolean terminalBoundaryError(GenerateResult result) {
+		return result.errors().stream().anyMatch(error -> error.code() == ErrorCode.EMPTY_INSTRUCTION
+				|| error.code() == ErrorCode.INSTRUCTION_TOO_LONG);
 	}
 
 	/**
