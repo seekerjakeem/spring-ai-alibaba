@@ -54,4 +54,27 @@ public record GenerationRequest(String instruction, String idealOutput, LlmClien
 		WorkflowEngine engine, PromptTemplates templates, List<Map<String, Object>> knowledgeBases,
 		List<ToolCatalogueEntry> toolCatalogueEntries, String replyLanguage, int nodeBuilderMaxWorkers,
 		Executor nodeBuilderExecutor, Sleeper sleeper) {
+
+	/**
+	 * 换掉指令、其余入参原样——外层重试循环（{@code BuilderLoop}）把纠正指令换入时用。
+	 * @param instruction 新指令
+	 * @return 除指令外与当前请求相同的新实例
+	 */
+	public GenerationRequest withInstruction(String instruction) {
+		return new GenerationRequest(instruction, idealOutput, llm, modelParameters, modelMaxTokens, selectedModel,
+				engine, templates, knowledgeBases, toolCatalogueEntries, replyLanguage, nodeBuilderMaxWorkers,
+				nodeBuilderExecutor, sleeper);
+	}
+
+	/**
+	 * 换掉驱动生成的模型客户端、其余入参原样——外层重试的调用方想在不重建请求的情况下换模型时用。
+	 * @param llm 新的模型客户端
+	 * @return 除 {@code llm} 外与当前请求相同的新实例
+	 */
+	public GenerationRequest withLlmClient(LlmClient llm) {
+		return new GenerationRequest(instruction, idealOutput, llm, modelParameters, modelMaxTokens, selectedModel,
+				engine, templates, knowledgeBases, toolCatalogueEntries, replyLanguage, nodeBuilderMaxWorkers,
+				nodeBuilderExecutor, sleeper);
+	}
+
 }

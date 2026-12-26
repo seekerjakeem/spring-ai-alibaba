@@ -87,6 +87,22 @@ public final class Graphs {
 		return (Map<String, Object>) node.get("data");
 	}
 
+	/**
+	 * 按节点在图里找节点（终局配置与图共用同一形状）。
+	 * @param graph 图（{@code nodes} 列表）
+	 * @param id 节点 id
+	 * @return 该节点
+	 * @throws IllegalArgumentException 图里没有这个 id 时（测试里说明意图比返回 {@code null} 好）
+	 */
+	public static Map<String, Object> node(Map<String, Object> graph, String id) {
+		for (Map<String, Object> node : nodes(graph)) {
+			if (id(node).equals(id)) {
+				return node;
+			}
+		}
+		throw new IllegalArgumentException("no node with id " + id + " in the graph");
+	}
+
 	/** 节点的 {@code id}。 */
 	public static String id(Map<String, Object> node) {
 		return (String) node.get("id");

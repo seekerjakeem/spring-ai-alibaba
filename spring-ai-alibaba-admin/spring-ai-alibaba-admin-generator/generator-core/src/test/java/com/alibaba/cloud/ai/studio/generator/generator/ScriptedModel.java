@@ -63,8 +63,18 @@ public class ScriptedModel implements LlmClient {
 	/** 命中这个 id 的 Builder 调用恒回非 JSON 文本（上游 {@code invalid_node_id}）。 */
 	public String invalidNodeId;
 
-	/** 某节点 id 的逐次响应文本，缺省或次数用尽回常规 {@code {"config": …}}（上游 {@code responses_by_node}）。 */
-	public final Map<String, List<String>> responsesByNode = new HashMap<>();
+	/**
+	 * 某节点 id 的逐次响应文本，缺省或次数用尽回常规 {@code {"config": …}}（上游 {@code responses_by_node}）。
+	 * 可整体换新（{@code model.responsesByNode = …}）或逐条 put；条目若是不带 {@code config} 包装的
+	 * 非空 JSON 对象，回给调用方前自动补上包装（见 {@link #scriptResponse}）。
+	 */
+	public Map<String, List<String>> responsesByNode = new HashMap<>();
+
+	/**
+	 * 第 n 次 Planner 调用抛 {@code get(n-1)} 的异常（{@code null} 或用尽即正常回计划）——
+	 * 模型调用本身失败（{@code MODEL_ERROR}）走外层重试的用例用。
+	 */
+	public List<RuntimeException> plannerFailures;
 
 	/** Planner 调用次数（上游 {@code planner_calls}）。 */
 	public int plannerCalls;
@@ -119,7 +129,37 @@ public class ScriptedModel implements LlmClient {
 
 	@Override
 	public String model() {
-		return "scripted";
+		return modelName;
+	}
+
+	/** 驱动生成的模型名（{@link #model()} 的返回值）；默认 {@code "scripted"}，测试可改以区分"驱动生成的模型"与"写进节点的选定模型"。 */
+	public String modelName = "scripted";
+
+	/**
+	 * Builder 调用的目标节点识别：在消息里找到带 {@code # Target node} 段的那条（user 提示词，不是 system
+	 * 提示词里的 {@code # Target node schema}），只在该段里找 {@code id=<id>, type=}。
+	 * <b>不能</b>在整个提示词里找——生产者声明输出后，{@code # Declared outputs} 段也会列出其它节点的
+	 * {@code id=<id>, type=}，End 这类消费节点的提示词就同时命中多个 id（Map.of 的 keySet 又无序），
+	 * 响应会串节点（实测：End 的 Builder 拿到了 LLM 的配置）。也不能只取最后一条消息：纠正重试会在末尾再追加一条
+	 * user 消息。
+	 * @return 命中的 {@code id=<id>, type=} 里的 id
+	 */
+	private String targetNodeId(List<Message> messages) {
+		for (Message message : messages) {
+			String content = message.content();
+			if (content == null || !content.contains("# Target node")) {
+				continue;
+			}
+			int sectionStart = content.indexOf("# Target node");
+			int next = content.indexOf("\n# ", sectionStart);
+			String section = content.substring(sectionStart, next < 0 ? content.length() : next);
+			for (String id : configsByNode.keySet()) {
+				if (section.contains("id=" + id + ", type=")) {
+					return id;
+				}
+			}
+		}
+		throw new AssertionError("no scripted config matches any id=<id>, type= in any '# Target node' section");
 	}
 
 	/** 单节点的累计调用次数（上游 {@code calls_for}）。 */
@@ -138,15 +178,16 @@ public class ScriptedModel implements LlmClient {
 				calls++;
 				plannerCalls++;
 				plannerMessages = List.copyOf(messages);
+				// 第 n 次 Planner 调用抛预设的第 n 个异常（用尽即正常回计划）——MODEL_ERROR 走外层重试的用例
+				if (plannerFailures != null && plannerCalls - 1 < plannerFailures.size()) {
+					throw plannerFailures.get(plannerCalls - 1);
+				}
 				int index = plannerResponses.isEmpty() ? -1 : Math.min(plannerCalls - 1, plannerResponses.size() - 1);
 				return new LlmResponse(index < 0 ? plannerJson : plannerResponses.get(index), 0, 0);
 			}
 		}
-		String userPrompt = messages.stream().map(Message::content).collect(Collectors.joining("\n"));
-		String nodeId = configsByNode.keySet().stream()
-			.filter(id -> userPrompt.contains("id=" + id + ", type="))
-			.findFirst()
-			.orElseThrow(() -> new AssertionError("no scripted config matches any id=<id>, type= in the builder prompt"));
+		// 纠正重试会再追加一条 user 消息，所以不能取「最后一条」——要在全部消息里找带目标节点段的那条 Builder 提示词
+		String nodeId = targetNodeId(messages);
 		int callIndex;
 		int nodeCallIndex;
 		synchronized (lock) {
@@ -167,9 +208,9 @@ public class ScriptedModel implements LlmClient {
 			}
 			List<String> responses = responsesByNode.get(nodeId);
 			if (responses != null) {
-				return new LlmResponse(responses.get(Math.min(nodeCallIndex, responses.size() - 1)), 0, 0);
+				return new LlmResponse(scriptResponse(responses.get(Math.min(nodeCallIndex, responses.size() - 1))), 0, 0);
 			}
-			return new LlmResponse("{\"config\":" + configsByNode.get(nodeId) + "}", 0, 0);
+			return new LlmResponse(scriptResponse("{\"config\":" + configsByNode.get(nodeId) + "}"), 0, 0);
 		}
 		catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -184,6 +225,30 @@ public class ScriptedModel implements LlmClient {
 				activeBuilders--;
 			}
 		}
+	}
+
+	/**
+	 * 响应文本的规整：带 admin 配置键（{@code input_params} / {@code output_params} / {@code node_param}）但没有
+	 * {@code config} 包装的 JSON 对象，补上包装再回（测试夹具可以直接写裸 config，与真实 Builder 的
+	 * {@code {"config": …}} 契约同形）。其它文本（{@code {}}、数组、非 JSON、已带包装、无这些键的对象）原样——
+	 * {@code {}} 这类<b>故意无效</b>的响应必须保持无效，否则“空对象被拒”的用例会假绿。
+	 */
+	private static String scriptResponse(String text) {
+		String trimmed = text == null ? "" : text.strip();
+		if (!trimmed.startsWith("{")) {
+			return text;
+		}
+		try {
+			Map<String, Object> parsed = Json.readMap(trimmed);
+			if (!parsed.containsKey("config") && (parsed.containsKey("input_params")
+					|| parsed.containsKey("output_params") || parsed.containsKey("node_param"))) {
+				return "{\"config\":" + trimmed + "}";
+			}
+		}
+		catch (RuntimeException e) {
+			// 不是合法 JSON 对象：原样回给调用方，由解析层的重试预算处理
+		}
+		return text;
 	}
 
 }
