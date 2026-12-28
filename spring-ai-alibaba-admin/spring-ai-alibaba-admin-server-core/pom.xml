@@ -52,6 +52,13 @@
             <artifactId>spring-ai-alibaba-admin-server-runtime</artifactId>
         </dependency>
 
+        <!-- AI to Graph：自然语言生成工作流的纯 Java 生成器（管理员侧装配层用） -->
+        <dependency>
+            <groupId>com.alibaba.cloud.ai</groupId>
+            <artifactId>spring-ai-alibaba-admin-generator-core</artifactId>
+            <version>${revision}</version>
+        </dependency>
+
         <!-- db -->
         <dependency>
             <groupId>com.alibaba</groupId>
