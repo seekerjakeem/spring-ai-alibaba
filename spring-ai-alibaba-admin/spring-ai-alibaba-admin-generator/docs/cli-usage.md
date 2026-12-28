@@ -143,3 +143,31 @@ mvn -o -pl :spring-ai-alibaba-admin-generator-core test \
   -Dtest='CliOptionsTest,ApiKeyResolverTest,GeneratedWorkflowFilesTest,GenerateWorkflowCliTest' \
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
+
+## 9. 控制台用法（AI to Graph）
+
+CLI 的生成能力已经接成控制台页面。入口：**Agent Builder → AI to Graph**（在侧边栏里位于 "Dify To Graph" 下方）。
+
+操作三步：
+
+1. 在页面上选一个**已注册的模型**（下拉来自 `GET /console/v1/models/llm/selector`，只列已启用供应商的 llm 模型）；
+2. 在输入框里写一句自然语言（≤ 10000 字符；页面下方"灵感来源"表格点"使用"可填入示例指令）；
+3. 点 **生成工作流**。成功后页面会把结果**建成本工作区的一个 workflow 草稿应用**，然后直接跳到 `/app/workflow/<appId>` 的拖拽画布——在那里改节点、点保存即可（走画布既有的保存路径）。
+
+生成走的是与 CLI **同一条流水线**（Planner → 并行 Builder → 装配 → 水合 → 后处理 → 结构校验），只是交互路径只跑 **1 次尝试**（CLI 的 `--max-attempts` 默认 3 是离线批处理；页面上有人等着，失败就把结构化错误返回、用户改一句再点一次）。前端请求超时是 **900 秒**。
+
+### 已知边界
+
+- **应用同名**：`createApp` 对同工作区重名会抛 `APP_NAME_EXISTS`，页面会自动在名字后面加 `-HHmmss` 重试**一次**；第二次仍失败就把服务端文案展示出来。
+- **provider 的 endpoint 必须填到含版本段的完整基地址**（例如 `https://open.bigmodel.cn/api/paas/v4`）。生成器的 `OpenAiCompatClient` 是**直接拼** `/chat/completions`，不像 `ModelFactory` 那套会剥 `/v1`；填成根地址（如 `https://api.deepseek.com`）会 404。这条差异在 `AiToGraphService` 的注释里有写，防后人"统一"改坏。
+- **目录来自配置项** `saagen.workspace-resources`（本地 profile 已指向 `docs/workspace-resources.json` 的绝对路径；未配置即关闭知识库/工具类校验）。配了路径但文件不存在或读坏时只记一条 `warn`、按"无目录"继续生成；把路径敲错时看后端日志里的 `workspace resources file not found at ...`。
+- **模型下拉里"点了没反应/报错"的模型**：下拉只过滤"供应商已启用 + 类型是 llm"，不看该供应商是否配了 `api_key`。有 `api_key` 缺失时页面会翻成"该供应商未配置 API Key，请在模型服务里补全后重试"；`endpoint` 缺失同理。
+- **只要求本地可用**：生产反向代理（nginx/ingress 默认 `proxy_read_timeout` 60s）会让数分钟的同步请求穿不过去；将来上 k8s 要改成异步任务模型（提交即返回 + 轮询）。
+
+### 接口一览
+
+| 接口 | 说明 |
+|---|---|
+| `POST /console/v1/ai-to-graph/generate` | body `{instruction, provider, model_id, ideal_output?}`；返回 `Result`，`data` 就是生成器信封 `{config, app_name, icon, message, error, errors}`（**生成失败仍返回 200**，错误在信封里；只有参数不合法才 4xx） |
+| `POST /console/v1/apps` | 既有接口，页面用它把 `config` 建成本工作区的 workflow 草稿应用 |
+| `GET /console/v1/models/llm/selector` | 既有接口，模型下拉的数据源 |
