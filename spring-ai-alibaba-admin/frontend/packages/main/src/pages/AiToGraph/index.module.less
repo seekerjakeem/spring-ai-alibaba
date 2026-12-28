@@ -1,0 +1,117 @@
+// 样式骨架照 pages/Dify/index.module.less：同样的容器宽度与留白，保证两个 Agent Builder
+// 入口页面看起来是一套。类名按本页结构命名，没有复用 Dify 的类。
+
+.container {
+  padding: 24px;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.header {
+  margin-bottom: 32px;
+
+  h2 {
+    font-size: 24px;
+    font-weight: 600;
+    color: #262626;
+    margin: 0 0 8px 0;
+  }
+
+  .description {
+    color: #595959;
+    font-size: 14px;
+    line-height: 1.6;
+    margin: 0;
+  }
+}
+
+.section {
+  margin-bottom: 24px;
+
+  h3 {
+    font-size: 16px;
+    font-weight: 600;
+    color: #262626;
+    margin: 0 0 12px 0;
+  }
+}
+
+.modelField {
+  display: flex;
+  align-items: center;
+  margin-top: 16px;
+
+  .fieldLabel {
+    color: #595959;
+    font-size: 14px;
+    margin-right: 12px;
+    flex-shrink: 0;
+  }
+
+  .modelSelect {
+    width: 320px;
+  }
+}
+
+.actionSection {
+  text-align: center;
+  margin-bottom: 32px;
+
+  .generateButton {
+    font-size: 16px;
+    height: 48px;
+    padding: 0 32px;
+    border-radius: 6px;
+  }
+
+  .hint {
+    margin-top: 8px;
+    color: #8c8c8c;
+    font-size: 12px;
+  }
+}
+
+.errorSection {
+  margin-bottom: 32px;
+
+  .errorText {
+    margin: 0 0 8px 0;
+    color: #595959;
+  }
+}
+
+.inspirationSection {
+  h3 {
+    font-size: 16px;
+    font-weight: 600;
+    color: #262626;
+    margin: 0 0 12px 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .container {
+    padding: 16px;
+  }
+
+  .header h2 {
+    font-size: 20px;
+  }
+
+  .modelField {
+    align-items: flex-start;
+    flex-direction: column;
+
+    .fieldLabel {
+      margin: 0 0 8px 0;
+    }
+
+    .modelSelect {
+      width: 100%;
+    }
+  }
+
+  .actionSection .generateButton {
+    width: 100%;
+  }
+}
