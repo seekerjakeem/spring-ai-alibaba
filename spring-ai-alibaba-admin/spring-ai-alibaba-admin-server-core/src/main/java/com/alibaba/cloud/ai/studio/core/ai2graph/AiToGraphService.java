@@ -19,7 +19,6 @@ package com.alibaba.cloud.ai.studio.core.ai2graph;
 import com.alibaba.cloud.ai.studio.core.base.entity.ModelEntity;
 import com.alibaba.cloud.ai.studio.core.base.manager.ModelManager;
 import com.alibaba.cloud.ai.studio.core.base.manager.ProviderManager;
-import com.alibaba.cloud.ai.studio.core.base.service.AppService;
 import com.alibaba.cloud.ai.studio.core.model.llm.domain.ModelCredential;
 import com.alibaba.cloud.ai.studio.core.model.llm.domain.ProviderConfigInfo;
 import com.alibaba.cloud.ai.studio.generator.admin.AdminEngine;
@@ -64,11 +63,24 @@ public class AiToGraphService {
 	/** Node-builder concurrency, aligned with the CLI's {@code NODE_BUILDER_MAX_WORKERS}. */
 	private static final int NODE_BUILDER_MAX_WORKERS = 4;
 
-	/** Outer retry budget, aligned with {@link BuilderLoop#MAX_GENERATION_ATTEMPTS}. */
-	private static final int MAX_GENERATION_ATTEMPTS = 3;
-
-	/** Conversation reply language forwarded to the prompts. */
+	/**
+	 * Conversation reply language forwarded to the prompts.
+	 */
 	private static final String REPLY_LANGUAGE = "zh-CN";
+
+	/**
+	 * 交互路径的外层重试预算：只跑一次。
+	 *
+	 * <p>
+	 * 为什么是 1：一次生成最坏是 3 倍的墙钟时间（外层每次尝试内部还有多次模型调用），而用户就在页面上等着；
+	 * "自动多试几轮"看起来友好，实际代价是让一次请求的耗时不可控。一次失败即按结构化错误返回，用户改一句话
+	 * 重点一次，重试权交回用户手里。CLI 的 3 次预算不动（那是离线批处理，没有人在同步等待）。
+	 *
+	 * <p>
+	 * 行为差异要说清：预算为 1 时 {@link BuilderLoop} 仍会用<b>原指令</b>跑一次完整流水线（守卫 → Planner →
+	 * Builder → 校验），只是不再有第二轮——纠正重试的那段指引文本因此不会出现在任何提示词里。不是"跳过流水线"。
+	 */
+	private static final int MAX_GENERATION_ATTEMPTS = 1;
 
 	/** Selected-model mode: the generator is single-mode (workflow / chat). */
 	private static final String MODEL_MODE = "chat";
@@ -77,26 +89,25 @@ public class AiToGraphService {
 
 	private final ProviderManager providerManager;
 
-	private final AppService appService;
-
 	private final LlmClientFactory llmClientFactory;
 
 	/**
 	 * Workspace resource catalogue path ({@code saagen.workspace-resources}); blank means
 	 * "no catalogue" — knowledge-base and tool checks stay off.
 	 */
+	// 包内可见（不是 private）：同包的测试要直接赋值这个字段来钉"配了路径但文件不存在"的行为，
+	// 不值得为它包一层 setter。
 	@Value("${saagen.workspace-resources:}")
-	private String workspaceResourcesPath;
+	String workspaceResourcesPath;
 
-	public AiToGraphService(ModelManager modelManager, ProviderManager providerManager, AppService appService) {
-		this(modelManager, providerManager, appService, LlmClientFactory.openAiCompat());
+	public AiToGraphService(ModelManager modelManager, ProviderManager providerManager) {
+		this(modelManager, providerManager, LlmClientFactory.openAiCompat());
 	}
 
-	public AiToGraphService(ModelManager modelManager, ProviderManager providerManager, AppService appService,
+	public AiToGraphService(ModelManager modelManager, ProviderManager providerManager,
 			LlmClientFactory llmClientFactory) {
 		this.modelManager = modelManager;
 		this.providerManager = providerManager;
-		this.appService = appService;
 		this.llmClientFactory = llmClientFactory;
 	}
 
@@ -142,7 +153,8 @@ public class AiToGraphService {
 				null, selected, new AdminEngine(selected), new AdminPromptTemplates(), knowledgeBases, toolEntries,
 				REPLY_LANGUAGE, NODE_BUILDER_MAX_WORKERS, null, null);
 
-		// 6. 跑重试循环。日志只记 provider / 模型 id / 尝试次数 / 耗时——绝不记 prompt、模型原文或 apiKey。
+		// 6. 跑循环：预算 1 就是这一遍（见 MAX_GENERATION_ATTEMPTS 的取舍）。日志只记 provider / 模型 id /
+		// 尝试次数 / 耗时——绝不记 prompt、模型原文或 apiKey。
 		long startedAt = System.nanoTime();
 		BuilderLoop.BuilderLoopResult loop = BuilderLoop.run(generationRequest, MAX_GENERATION_ATTEMPTS);
 		log.info("AI to Graph: provider={} model={} succeeded={} attempts={} elapsedMs={}", provider, modelId,
@@ -192,7 +204,14 @@ public class AiToGraphService {
 	 * @return loaded catalogue, or {@code null} when unconfigured or unreadable
 	 */
 	private WorkspaceResources loadWorkspaceResources() {
-		if (StringUtils.isBlank(workspaceResourcesPath) || !Files.exists(Path.of(workspaceResourcesPath))) {
+		if (StringUtils.isBlank(workspaceResourcesPath)) {
+			return null;
+		}
+		// 配了路径却找不到文件：和"文件存在但读坏"一样记一条 warn。路径敲错是目前最容易犯的配置错误，
+		// 静默降级会让人以为"目录已生效、只是模型没生成检索节点"，根本无从排查。日志里只有路径原文。
+		if (!Files.exists(Path.of(workspaceResourcesPath))) {
+			log.warn("AI to Graph: workspace resources file not found at {}, continuing without a catalogue",
+					workspaceResourcesPath);
 			return null;
 		}
 		try {

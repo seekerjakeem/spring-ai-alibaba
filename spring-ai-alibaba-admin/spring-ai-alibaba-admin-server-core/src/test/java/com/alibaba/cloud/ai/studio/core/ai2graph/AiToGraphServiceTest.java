@@ -19,16 +19,20 @@ package com.alibaba.cloud.ai.studio.core.ai2graph;
 import com.alibaba.cloud.ai.studio.core.base.entity.ModelEntity;
 import com.alibaba.cloud.ai.studio.core.base.manager.ModelManager;
 import com.alibaba.cloud.ai.studio.core.base.manager.ProviderManager;
-import com.alibaba.cloud.ai.studio.core.base.service.AppService;
 import com.alibaba.cloud.ai.studio.core.model.llm.domain.ModelCredential;
 import com.alibaba.cloud.ai.studio.core.model.llm.domain.ProviderConfigInfo;
 import com.alibaba.cloud.ai.studio.generator.llm.LlmClient;
 import com.alibaba.cloud.ai.studio.runtime.domain.ai2graph.AiToGraphGenerateRequest;
 import com.alibaba.cloud.ai.studio.runtime.enums.ErrorCode;
 import com.alibaba.cloud.ai.studio.runtime.exception.BizException;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -48,8 +52,13 @@ import static org.mockito.Mockito.when;
  *
  * <p>
  * 缺陷路径按 admin 语义断言（模型未启用 / 凭据缺 key / 缺 endpoint 都是 {@link BizException}），不是
- * {@code MODEL_ERROR}；生成失败的那两条走信封错误码。{@code saagen.workspace-resources} 未注入（普通 JUnit
- * 下 {@code @Value} 不生效、字段保持 {@code null}），所以目录按 {@code null} 传——这正是"未配置目录"的语义。
+ * {@code MODEL_ERROR}；生成失败的那两条走信封错误码。目录路径字段（{@code saagen.workspace-resources}）在普通
+ * JUnit 下不被注入、保持 {@code null}——这正是"未配置目录"的语义；"配了路径但文件不存在"那条用例直接给字段赋值。
+ *
+ * <p>
+ * 服务的 warn 日志用 logback 的 {@link ListAppender} 捕获（admin 侧最常见的手法是 Spring Boot 的
+ * {@code OutputCaptureExtension}，但那个扩展要起一次 Spring 测试上下文；这里要的只是"日志被发出"这一条行为，
+ * 直接用 logback 更轻）。
  */
 class AiToGraphServiceTest {
 
@@ -69,6 +78,17 @@ class AiToGraphServiceTest {
 
 	/** 假 Builder 给 LLM 节点写的提示词；用例 7 拿它证明信封里的 config 就是这次模型跑出来的那份。 */
 	private static final String CLAIMED_LLM_PROMPT = "总结今天的头条。";
+
+	/** 不可能存在的目录文件路径（用例：配了路径却找不到文件时要记 warn）。 */
+	private static final String MISSING_RESOURCES_PATH = "/tmp/ai-to-graph-no-such-workspace-resources.json";
+
+	/**
+	 * 预算为 1 时，一次失败尝试的模型调用数（模型恒回非 JSON 的那条用例实测）：Planner 自己 2 次
+	 * （原始调用 + 一次纠正重试，见 {@code LlmInvoker} 的解析层预算），而 Builder 一次都没有——Planner 从没
+	 * 产出过 JSON，流水线根本走不到 Builder。把预算改回 3 时整轮会变成 6（每轮轨迹相同），所以这条断言是真的
+	 * 钉子，而不是恒真的装饰。
+	 */
+	private static final int CALLS_OF_ONE_FAILING_ATTEMPT = 2;
 
 	/**
 	 * Planner 计划：Start → LLM → End 三步，参照 generator-core 的 {@code AdminEndToEndTest.PLAN} 形态，节点 id 与
@@ -100,13 +120,10 @@ class AiToGraphServiceTest {
 
 	private ProviderManager providerManager;
 
-	private AppService appService;
-
 	@BeforeEach
 	void setUp() {
 		modelManager = mock(ModelManager.class);
 		providerManager = mock(ProviderManager.class);
-		appService = mock(AppService.class);
 	}
 
 	@Test
@@ -163,14 +180,81 @@ class AiToGraphServiceTest {
 	void returnsErrorsEnvelopeWhenModelKeepsFailing() {
 		stubEnabledModel();
 		stubCredential(ENDPOINT, API_KEY);
+		RecordingFactory factory = recordingFactory(FakeModel.Mode.INVALID_JSON);
 
-		Map<String, Object> envelope = serviceWithFactory(recordingFactory(FakeModel.Mode.INVALID_JSON))
-			.generate(request(INSTRUCTION));
+		Map<String, Object> envelope = serviceWithFactory(factory).generate(request(INSTRUCTION));
 
 		List<Map<String, Object>> errors = errors(envelope);
 		assertFalse(errors.isEmpty(), "a model that never returns JSON must fail through the envelope");
 		assertTrue(errors.stream().anyMatch(error -> "INVALID_JSON".equals(error.get("code"))),
 				() -> "error codes: " + errors);
+	}
+
+	/**
+	 * 交互路径的外层预算就是 1：模型恒回非 JSON 时（每一轮都会被拒），整轮只跑一遍完整尝试，共
+	 * {@link #CALLS_OF_ONE_FAILING_ATTEMPT} 次模型调用；把预算改回 3，整轮读数会变成 3 倍（每轮轨迹相同）。
+	 *
+	 * <p>
+	 * 两个读数都要，是因为它们分工不同：{@link RecordingFactory#created} 只是"最新那个客户端"，只看它会在
+	 * 预算为 3 时少读两轮；{@link RecordingFactory#callsAcrossAllCreatedClients()} 把每次新建出来的客户端
+	 * 的计数都加起来，才是"整轮一共调了几次模型"——预算相关的断言要用它。
+	 */
+	@Test
+	void runsExactlyOneAttemptForTheInteractivePath() {
+		stubEnabledModel();
+		stubCredential(ENDPOINT, API_KEY);
+		RecordingFactory factory = recordingFactory(FakeModel.Mode.INVALID_JSON);
+
+		serviceWithFactory(factory).generate(request(INSTRUCTION));
+
+		assertEquals(CALLS_OF_ONE_FAILING_ATTEMPT, factory.created.calls,
+				"the first attempt alone is a planner call plus its one corrective retry");
+		assertEquals(CALLS_OF_ONE_FAILING_ATTEMPT, factory.callsAcrossAllCreatedClients(),
+				"the whole run must not retry: with a budget of 3 this reading would be 3x");
+	}
+
+	/**
+	 * 配了目录路径却找不到文件：按"没有目录"继续生成（不抛异常），并记一条 warn——路径敲错是最容易犯的配置
+	 * 错误，静默降级会让人无从排查。日志经 logback 的 {@link ListAppender} 捕获，断言只落在"warn 被发出且点了
+	 * 那三个字"。注意角色的另一个半边（路径为空时不记这条 warn）也在断言里：未配置是正常状态，不该刷噪音。
+	 */
+	@Test
+	void warnsWhenTheConfiguredResourcesFileIsMissing() {
+		stubEnabledModel();
+		stubCredential(ENDPOINT, API_KEY);
+		RecordingFactory factory = recordingFactory(FakeModel.Mode.NORMAL);
+		AiToGraphService service = serviceWithFactory(factory);
+		service.workspaceResourcesPath = MISSING_RESOURCES_PATH;
+		ListAppender<ILoggingEvent> appender = captureAiToGraphLogs();
+		try {
+			Map<String, Object> envelope = service.generate(request(INSTRUCTION));
+
+			assertTrue(hasWarnAbout(appender, "not found"), logMessages(appender));
+			assertFalse(hasWarnAbout(appender, "failed to load"), logMessages(appender));
+			// 目录按 null 传的可见后果：没有目录 → 不做目录类校验 → 生成照常成功
+			assertEquals(List.of(), errors(envelope));
+		}
+		finally {
+			detach(appender);
+		}
+	}
+
+	/**
+	 * 目录路径为空（未配置）时不记那条 warn：未配置目录是正常状态，不是异常。防止"给空值也刷 warn"的过度告警。
+	 */
+	@Test
+	void doesNotWarnWhenNoResourcesPathIsConfigured() {
+		stubEnabledModel();
+		stubCredential(ENDPOINT, API_KEY);
+		ListAppender<ILoggingEvent> appender = captureAiToGraphLogs();
+		try {
+			serviceWithFactory(recordingFactory(FakeModel.Mode.NORMAL)).generate(request(INSTRUCTION));
+
+			assertFalse(hasWarnAbout(appender, "not found"), logMessages(appender));
+		}
+		finally {
+			detach(appender);
+		}
 	}
 
 	@Test
@@ -245,7 +329,32 @@ class AiToGraphServiceTest {
 	}
 
 	private AiToGraphService serviceWithFactory(LlmClientFactory factory) {
-		return new AiToGraphService(modelManager, providerManager, appService, factory);
+		return new AiToGraphService(modelManager, providerManager, factory);
+	}
+
+	/** 挂一个 logback appender 到 {@link AiToGraphService} 的 logger 上，收它这次调用发出的日志。 */
+	private static ListAppender<ILoggingEvent> captureAiToGraphLogs() {
+		Logger logger = (Logger) LoggerFactory.getLogger(AiToGraphService.class);
+		ListAppender<ILoggingEvent> appender = new ListAppender<>();
+		appender.start();
+		logger.addAppender(appender);
+		return appender;
+	}
+
+	private static void detach(ListAppender<ILoggingEvent> appender) {
+		((Logger) LoggerFactory.getLogger(AiToGraphService.class)).detachAppender(appender);
+	}
+
+	private static boolean hasWarnAbout(ListAppender<ILoggingEvent> appender, String text) {
+		return appender.list.stream()
+			.anyMatch(event -> event.getLevel().toString().equals("WARN")
+					&& event.getFormattedMessage().contains(text));
+	}
+
+	private static String logMessages(ListAppender<ILoggingEvent> appender) {
+		return appender.list.stream().map(event -> event.getLevel() + " " + event.getFormattedMessage())
+			.toList()
+			.toString();
 	}
 
 	private RecordingFactory recordingFactory(FakeModel.Mode mode) {
@@ -291,10 +400,17 @@ class AiToGraphServiceTest {
 	/**
 	 * 注入的工厂：记下服务交给它的 {@code baseUrl} / {@code apiKey} / {@code modelId}，并交出一个
 	 * {@link FakeModel}（用例 7 与端点钉子都靠这些记录）。
+	 *
+	 * <p>
+	 * 注意 {@code created} 只指<b>最新</code>那个实例：外层循环每轮都会再调一次 {@link #create}，所以想看"整轮
+	 * 一共调了几次模型"必须用 {@link #callsAcrossAllCreatedClients()} 把所有实例的计数加起来（只盯
+	 * {@code created} 会在预算变回 3 时漏读后两轮）。
 	 */
 	private static final class RecordingFactory implements LlmClientFactory {
 
 		private final FakeModel.Mode mode;
+
+		private final List<FakeModel> createdClients = new ArrayList<>();
 
 		private FakeModel created;
 
@@ -314,7 +430,13 @@ class AiToGraphServiceTest {
 			this.apiKey = apiKey;
 			this.modelId = modelId;
 			this.created = new FakeModel(modelId, mode);
+			this.createdClients.add(created);
 			return created;
+		}
+
+		/** 本次生成一共发生了几次模型调用（全部被创建出来的假模型实例的计数之和）。 */
+		int callsAcrossAllCreatedClients() {
+			return createdClients.stream().mapToInt(client -> client.calls).sum();
 		}
 
 	}
