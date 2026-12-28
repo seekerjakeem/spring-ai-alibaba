@@ -182,6 +182,22 @@ class AiToGraphServiceTest {
 		assertEquals(List.of(), envelope.get("errors"));
 	}
 
+	/**
+	 * 大写 {@code LLM} 也必须放行：建表 DDL 给 {@code type} 的列默认值就是大写的 {@code 'LLM'}，手工 SQL 插入
+	 * 的行会吃这个默认值。只比小写会把这种行误判成"未启用的模型"，而那句提示指错了方向（真实原因是类型大小写）。
+	 */
+	@Test
+	void acceptsEnabledModelWhoseTypeIsUpperCaseLlm() {
+		ModelEntity entity = enabledModelEntity("LLM");
+		when(modelManager.queryEnabledModelEntities()).thenReturn(List.of(entity));
+		stubCredential(ENDPOINT, API_KEY);
+
+		Map<String, Object> envelope = serviceWithFactory(recordingFactory(FakeModel.Mode.NORMAL))
+			.generate(request(INSTRUCTION));
+
+		assertEquals(List.of(), envelope.get("errors"));
+	}
+
 	/** provider 为 null 时不能 NPE（那会变成 500 而不是参数错误）：按"不匹配"处理即可。 */
 	@Test
 	void rejectsNullProviderAsAMissingModelInsteadOfThrowingANullPointerException() {

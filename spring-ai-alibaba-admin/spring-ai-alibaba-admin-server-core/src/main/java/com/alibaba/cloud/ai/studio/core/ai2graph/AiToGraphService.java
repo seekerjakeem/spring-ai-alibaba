@@ -111,12 +111,14 @@ public class AiToGraphService {
 	 * Spring 注入用的构造器（Spring 唯一看得见的候选，见注解说明）。
 	 *
 	 * <p>
-	 * 为什么必须显式标 {@link Autowired}：本类有<b>两个</b> public 构造器，而谁都没标注解时，Spring 的
-	 * {@code determineCandidateConstructors} 返回 null，于是回退到 {@code SimpleInstantiationStrategy}——
-	 * 那条路要求无参构造器，本类没有，上下文刷新会直接死在
+	 * 为什么必须显式标 {@link Autowired}：本类<b>曾经</b>有两个 public 构造器、且谁都没标注解，于是 Spring 的
+	 * {@code determineCandidateConstructors} 返回 null，回退到 {@code SimpleInstantiationStrategy}——那条路
+	 * 要求无参构造器，本类没有，上下文刷新直接死在
 	 * {@code Failed to instantiate [AiToGraphService]: No default constructor found}，整个 admin 起不来。
-	 * 一个构造器时不写注解也能跑，两个就<b>必须</b>指定；把另一个收窄成包内可见也没用（候选选择看注解、不看
-	 * 可见性）。
+	 * 一个构造器时不写注解也能跑，两个就<b>必须</b>指定。注意"<b>只</b>把另一个收窄成包内可见"解决不了问题：
+	 * 候选选择看的是注解（Spring 遍历 {@code getDeclaredConstructors}，可见性不参与筛选），收窄后两个构造器
+	 * 依然都没有注解、候选依然为空。现在的做法是<b>注解 + 收窄</b>两者一起：注解让上面这个成为唯一候选，
+	 * 收窄让下面那个在语义上不再像注入入口。
 	 * @param modelManager 启用模型清单的来源
 	 * @param providerManager 供应商凭据的来源
 	 */
@@ -210,10 +212,20 @@ public class AiToGraphService {
 		throw new BizException(ErrorCode.INVALID_PARAMS.toError("model_id", "model is not enabled in this workspace"));
 	}
 
-	/** 类型是 llm（或库里没写类型时的缺省语义）。 */
+	/**
+	 * 类型是 llm（或库里没写类型时的缺省语义）。
+	 *
+	 * <p>
+	 * 大小写不敏感：建表 DDL 给 {@code type} 的列默认值是<b>大写</b> {@code 'LLM'}
+	 * （{@code docker/middleware/init/mysql/agentscope-schema.sql}），而应用自己写入的一律是小写 {@code 'llm'}
+	 * （本机库现有 20 条 llm / 3 条 text_embedding / 1 条 rerank）。只比小写会把"手工 SQL 插入、吃了列默认值"
+	 * 的那种行误判成"未启用的模型"，用户看到的是"模型没启用"这种指错方向的提示——所以两边都先 trim 再忽略
+	 * 大小写比。将来若出现合法的非 llm 驱动模型类型（例如用 embedding 做规划），这里要改成白名单而不是
+	 * "非 llm 即拒"。
+	 */
 	private static boolean isLlmModel(ModelEntity entity) {
 		String type = entity.getType();
-		return StringUtils.isBlank(type) || LLM_MODEL_TYPE.equals(type);
+		return StringUtils.isBlank(type) || LLM_MODEL_TYPE.equalsIgnoreCase(type.strip());
 	}
 
 	/**
