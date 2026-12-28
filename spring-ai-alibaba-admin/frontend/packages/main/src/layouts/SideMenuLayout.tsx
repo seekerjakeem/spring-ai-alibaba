@@ -17,6 +17,7 @@ import {
   DatabaseOutlined,
   ToolOutlined,
   SwapOutlined,
+  PartitionOutlined,
 } from '@ant-design/icons';
 import $i18n from '@/i18n';
 import Header from './Header';
@@ -67,6 +68,11 @@ const getSelectedMenuKey = (pathname: string): string => {
   // Dify 转换页面
   if (pathname.startsWith('/dify')) {
     return '/dify';
+  }
+
+  // AI to Graph 页面
+  if (pathname.startsWith('/ai-to-graph')) {
+    return '/ai-to-graph';
   }
 
   // Agent Schema 页面
@@ -184,6 +190,14 @@ export default function SideMenuLayout({ children }: { children: React.ReactNode
               dm: 'Dify To Graph',
             }),
             icon: <SwapOutlined />,
+          },
+          {
+            key: '/ai-to-graph',
+            label: $i18n.get({
+              id: 'main.layouts.SideMenu.aiToGraph',
+              dm: 'AI to Graph',
+            }),
+            icon: <PartitionOutlined />,
           },
         ],
       },

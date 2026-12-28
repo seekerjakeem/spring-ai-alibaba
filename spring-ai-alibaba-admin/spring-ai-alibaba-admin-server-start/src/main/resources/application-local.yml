@@ -28,3 +28,8 @@ management:
   otlp:
     tracing:
       endpoint: http://localhost:4318/v1/traces
+saagen:
+  # AI to Graph 生成器的知识库/工具目录（仅本地 profile）。
+  # 绝对路径：本地起后端时 cwd 不确定（IDEA 与命令行不同），相对路径会各自解析到不同位置。
+  # 换机器/换 checkout 位置要改这里；生产 profile 不配即关闭目录类校验。
+  workspace-resources: /Users/chenyaobang/Documents/11_DynamicWorkflow/graph/spring-ai-alibaba/spring-ai-alibaba-admin/spring-ai-alibaba-admin-generator/docs/workspace-resources.json

@@ -51,6 +51,10 @@ export function onRouteChange({ clientRoutes, location }) {
       id: 'main.pages.Dify.index.title',
       dm: 'Dify Converter',
     }),
+    '/ai-to-graph': $i18n.get({
+      id: 'main.pages.AiToGraph.index.title',
+      dm: 'AI to Graph',
+    }),
   };
 
   Object.entries(firstLevelRouteMaps).some((item) => {

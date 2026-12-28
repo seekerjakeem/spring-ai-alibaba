@@ -65,6 +65,10 @@ export default defineConfig({
       component: 'Dify/index',
     },
     {
+      path: '/ai-to-graph',
+      component: 'AiToGraph/index',
+    },
+    {
       path: '/debug',
       component: 'Debug/index',
     },
