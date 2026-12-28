@@ -34,6 +34,7 @@ import com.alibaba.cloud.ai.studio.runtime.enums.ErrorCode;
 import com.alibaba.cloud.ai.studio.runtime.exception.BizException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -41,17 +42,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
- * Assembly layer for the AI-to-Graph generation: resolves the selected model's credential,
- * builds the generator's model client, assembles the {@link GenerationRequest} and runs the
- * retry loop, returning the generator envelope unchanged.
+ * 装配层：解析选定模型的凭据、构造生成器的模型客户端、组装 {@link GenerationRequest} 并跑一次生成，
+ * 原样返回生成器的信封（{@code {config, app_name, icon, message, error, errors}}）。
  *
  * <p>
- * The service owns nothing of the generation itself: the pipeline can be a multi-minute
- * synchronous call, and every generation failure (model error, structural rejection) is
- * reported through the envelope rather than thrown, so the caller can surface the
- * machine-readable codes.
+ * 本类不拥有生成过程本身：一次生成是同步的、可能跑几分钟，而所有生成失败（模型调用失败、结构校验拒绝）
+ * 都走信封表达而不是抛异常——这样调用方才能把机器可读的错误码展示给用户。唯一会抛的是"选定的模型不可用"
+ * 这类 admin 参数错误（{@link BizException}）。
  *
  * @since 1.0.0.3
  */
@@ -60,16 +60,14 @@ import java.util.Map;
 @Service
 public class AiToGraphService {
 
-	/** Node-builder concurrency, aligned with the CLI's {@code NODE_BUILDER_MAX_WORKERS}. */
+	/** 节点构建器并发上限，与 CLI 的 {@code NODE_BUILDER_MAX_WORKERS} 对齐。 */
 	private static final int NODE_BUILDER_MAX_WORKERS = 4;
 
-	/**
-	 * Conversation reply language forwarded to the prompts.
-	 */
+	/** 会话回复语言（BCP-47），进提示词。 */
 	private static final String REPLY_LANGUAGE = "zh-CN";
 
 	/**
-	 * 交互路径的外层重试预算：只跑一次。
+	 * 交互路径的外层生成预算：只跑一次。
 	 *
 	 * <p>
 	 * 为什么是 1：一次生成最坏是 3 倍的墙钟时间（外层每次尝试内部还有多次模型调用），而用户就在页面上等着；
@@ -77,13 +75,22 @@ public class AiToGraphService {
 	 * 重点一次，重试权交回用户手里。CLI 的 3 次预算不动（那是离线批处理，没有人在同步等待）。
 	 *
 	 * <p>
+	 * 名字刻意<b>不</b>叫 {@code MAX_GENERATION_ATTEMPTS}：那个名字是
+	 * {@link BuilderLoop#MAX_GENERATION_ATTEMPTS}（= 3）的预算名，两个值在本类是要<b>分开</b>的。若沿用同名，
+	 * 后来者看到 `BuilderLoop.run(req, MAX_GENERATION_ATTEMPTS)` 会以为"用的是循环自己的预算"，最自然的
+	 * "修正"就是把它改回 3，静默推翻这次裁决。
+	 *
+	 * <p>
 	 * 行为差异要说清：预算为 1 时 {@link BuilderLoop} 仍会用<b>原指令</b>跑一次完整流水线（守卫 → Planner →
-	 * Builder → 校验），只是不再有第二轮——纠正重试的那段指引文本因此不会出现在任何提示词里。不是"跳过流水线"。
+	 * Builder → 校验），只是不再有第二轮——纠正重试的那段指引文本因此不会出现在任何提示词里，不是"跳过流水线"。
 	 */
-	private static final int MAX_GENERATION_ATTEMPTS = 1;
+	private static final int INTERACTIVE_GENERATION_ATTEMPTS = 1;
 
-	/** Selected-model mode: the generator is single-mode (workflow / chat). */
+	/** 选定模型的模式：生成器是单模式（workflow / chat）。 */
 	private static final String MODEL_MODE = "chat";
+
+	/** 模型类型的合法取值：只有 llm 类型的注册模型能驱动生成。 */
+	private static final String LLM_MODEL_TYPE = "llm";
 
 	private final ModelManager modelManager;
 
@@ -92,20 +99,40 @@ public class AiToGraphService {
 	private final LlmClientFactory llmClientFactory;
 
 	/**
-	 * Workspace resource catalogue path ({@code saagen.workspace-resources}); blank means
-	 * "no catalogue" — knowledge-base and tool checks stay off.
+	 * 工作区资源目录文件路径（{@code saagen.workspace-resources}）；留空表示"无目录"——知识库与工具相关的
+	 * 目录校验全部关闭。
 	 */
 	// 包内可见（不是 private）：同包的测试要直接赋值这个字段来钉"配了路径但文件不存在"的行为，
 	// 不值得为它包一层 setter。
 	@Value("${saagen.workspace-resources:}")
 	String workspaceResourcesPath;
 
+	/**
+	 * Spring 注入用的构造器（Spring 唯一看得见的候选，见注解说明）。
+	 *
+	 * <p>
+	 * 为什么必须显式标 {@link Autowired}：本类有<b>两个</b> public 构造器，而谁都没标注解时，Spring 的
+	 * {@code determineCandidateConstructors} 返回 null，于是回退到 {@code SimpleInstantiationStrategy}——
+	 * 那条路要求无参构造器，本类没有，上下文刷新会直接死在
+	 * {@code Failed to instantiate [AiToGraphService]: No default constructor found}，整个 admin 起不来。
+	 * 一个构造器时不写注解也能跑，两个就<b>必须</b>指定；把另一个收窄成包内可见也没用（候选选择看注解、不看
+	 * 可见性）。
+	 * @param modelManager 启用模型清单的来源
+	 * @param providerManager 供应商凭据的来源
+	 */
+	@Autowired
 	public AiToGraphService(ModelManager modelManager, ProviderManager providerManager) {
 		this(modelManager, providerManager, LlmClientFactory.openAiCompat());
 	}
 
-	public AiToGraphService(ModelManager modelManager, ProviderManager providerManager,
-			LlmClientFactory llmClientFactory) {
+	/**
+	 * 可注入客户端工厂的构造器：给测试一个替换模型的接缝，将来换协议时也走这里。包内可见——Spring 只认上面
+	 * 那个带 {@link Autowired} 的，这个不该成为注入候选。
+	 * @param modelManager 启用模型清单的来源
+	 * @param providerManager 供应商凭据的来源
+	 * @param llmClientFactory 驱动生成用的客户端工厂
+	 */
+	AiToGraphService(ModelManager modelManager, ProviderManager providerManager, LlmClientFactory llmClientFactory) {
 		this.modelManager = modelManager;
 		this.providerManager = providerManager;
 		this.llmClientFactory = llmClientFactory;
@@ -122,8 +149,9 @@ public class AiToGraphService {
 		String provider = request.getProvider();
 		String modelId = request.getModelId();
 
-		// 1. 选定模型必须是当前工作区启用的模型。按 provider + model_id 精确匹配（模型标识可能在不同
-		// provider 下重名，只比 model_id 会串台）；type 不参与判定——库里这个字段缺省就是 llm。
+		// 1. 选定模型必须是当前工作区启用的模型，且类型是 llm。按 provider + model_id 精确匹配（模型标识可能
+		// 在不同 provider 下重名，只比 model_id 会串台）；type 非空且不是 llm 时同样拒——否则一个"已启用的
+		// 非对话模型"会通过这里、被当成驱动模型，最后以生成器的 MODEL_ERROR 信封暴露，掩盖真实原因（设计反目标）。
 		checkModelEnabled(provider, modelId);
 
 		// 2. 取驱动模型的凭据（mask=false 才会解密出真实 apiKey）。凭据不完整在这里就拒，
@@ -153,33 +181,45 @@ public class AiToGraphService {
 				null, selected, new AdminEngine(selected), new AdminPromptTemplates(), knowledgeBases, toolEntries,
 				REPLY_LANGUAGE, NODE_BUILDER_MAX_WORKERS, null, null);
 
-		// 6. 跑循环：预算 1 就是这一遍（见 MAX_GENERATION_ATTEMPTS 的取舍）。日志只记 provider / 模型 id /
-		// 尝试次数 / 耗时——绝不记 prompt、模型原文或 apiKey。
+		// 6. 跑循环：预算 1 就是这一遍（见 INTERACTIVE_GENERATION_ATTEMPTS 的取舍）。日志只记 provider /
+		// 模型 id / 尝试次数 / 耗时——绝不记 prompt、模型原文或 apiKey。
 		long startedAt = System.nanoTime();
-		BuilderLoop.BuilderLoopResult loop = BuilderLoop.run(generationRequest, MAX_GENERATION_ATTEMPTS);
+		BuilderLoop.BuilderLoopResult loop = BuilderLoop.run(generationRequest, INTERACTIVE_GENERATION_ATTEMPTS);
 		log.info("AI to Graph: provider={} model={} succeeded={} attempts={} elapsedMs={}", provider, modelId,
 				loop.succeeded(), loop.attempts().size(), (System.nanoTime() - startedAt) / 1_000_000);
 		return loop.result().toMap();
 	}
 
 	/**
-	 * The selected provider + model must be one of the workspace's enabled models.
-	 * @param provider registered provider id
-	 * @param modelId registered model identifier
+	 * 选定的 provider + model 必须是当前工作区启用的对话模型。
+	 *
+	 * <p>
+	 * {@code type} 为空按 llm 处理（库里这个字段缺省就是 llm）；非空且不是 llm 时按"未启用"拒——同一句文案、
+	 * 同一个错误码，不给用户多一个文案分叉。
+	 * @param provider 注册的供应商 id
+	 * @param modelId 注册的模型标识
 	 */
 	private void checkModelEnabled(String provider, String modelId) {
 		for (ModelEntity entity : modelManager.queryEnabledModelEntities()) {
-			if (provider.equals(entity.getProvider()) && modelId.equals(entity.getModelId())) {
+			// Objects.equals：provider 为 null 时不能用 equals 去调（会 NPE → 500，而这是参数错误）
+			if (Objects.equals(provider, entity.getProvider()) && Objects.equals(modelId, entity.getModelId())
+					&& isLlmModel(entity)) {
 				return;
 			}
 		}
 		throw new BizException(ErrorCode.INVALID_PARAMS.toError("model_id", "model is not enabled in this workspace"));
 	}
 
+	/** 类型是 llm（或库里没写类型时的缺省语义）。 */
+	private static boolean isLlmModel(ModelEntity entity) {
+		String type = entity.getType();
+		return StringUtils.isBlank(type) || LLM_MODEL_TYPE.equals(type);
+	}
+
 	/**
-	 * The decrypted credential of the selected provider.
-	 * @param provider registered provider id
-	 * @return credential with a non-blank apiKey and endpoint
+	 * 选定供应商的解密后凭据。
+	 * @param provider 注册的供应商 id
+	 * @return apiKey 与 endpoint 都非空白的凭据
 	 */
 	private ModelCredential resolveCredential(String provider) {
 		ProviderConfigInfo providerInfo = providerManager.getProviderDetail(provider, false);
@@ -194,28 +234,30 @@ public class AiToGraphService {
 	}
 
 	/**
-	 * The workspace resource catalogue, or {@code null} for "no catalogue".
+	 * 工作区资源目录；"没有目录"时返回 {@code null}。
 	 *
 	 * <p>
-	 * 取舍：目录文件读坏/写坏时只记一条 warn、按"没有目录"继续生成，不让整个功能瘫掉——目录类校验
-	 * （知识库 / 工具）本来是可选项，宁可按放松的语义放行，也好过用户拿着一个配错的路径连生成都做不了。
-	 * {@code WorkspaceResources.load} 读不出文件时抛 {@code UncheckedIOException}，顺带把解析出的
-	 * JSON 结构不符抛的运行时异常也一并接住，两种都按"没有目录"处理。
-	 * @return loaded catalogue, or {@code null} when unconfigured or unreadable
+	 * 取舍：目录文件读不出、路径本身不合法、或解析出的 JSON 结构不符时都只记一条 warn、按"没有目录"继续生成，
+	 * 不让整个功能瘫掉——目录类校验（知识库 / 工具）本来是可选项，宁可按放松的语义放行，也好过用户拿着一个
+	 * 配错的路径连生成都做不了。{@code Path.of} 也在 try 内：路径里带 NUL 这类字符会抛
+	 * {@code InvalidPathException}（{@code RuntimeException} 的子类），放外面会逃成 500 而不是走这条取舍。
+	 * 日志里只有路径原文。
+	 * @return 读到目录返回它；未配置或读不出返回 {@code null}
 	 */
 	private WorkspaceResources loadWorkspaceResources() {
 		if (StringUtils.isBlank(workspaceResourcesPath)) {
 			return null;
 		}
-		// 配了路径却找不到文件：和"文件存在但读坏"一样记一条 warn。路径敲错是目前最容易犯的配置错误，
-		// 静默降级会让人以为"目录已生效、只是模型没生成检索节点"，根本无从排查。日志里只有路径原文。
-		if (!Files.exists(Path.of(workspaceResourcesPath))) {
-			log.warn("AI to Graph: workspace resources file not found at {}, continuing without a catalogue",
-					workspaceResourcesPath);
-			return null;
-		}
 		try {
-			return WorkspaceResources.load(Path.of(workspaceResourcesPath));
+			Path path = Path.of(workspaceResourcesPath);
+			// 配了路径却找不到文件：和"文件存在但读坏"一样记一条 warn。路径敲错是目前最容易犯的配置错误，
+			// 静默降级会让人以为"目录已生效、只是模型没生成检索节点"，根本无从排查。
+			if (!Files.exists(path)) {
+				log.warn("AI to Graph: workspace resources file not found at {}, continuing without a catalogue",
+						workspaceResourcesPath);
+				return null;
+			}
+			return WorkspaceResources.load(path);
 		}
 		catch (RuntimeException e) {
 			log.warn("AI to Graph: failed to load workspace resources from {}, continuing without a catalogue",

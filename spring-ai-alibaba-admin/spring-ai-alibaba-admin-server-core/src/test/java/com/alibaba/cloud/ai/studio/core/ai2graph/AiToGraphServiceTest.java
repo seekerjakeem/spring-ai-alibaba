@@ -152,6 +152,51 @@ class AiToGraphServiceTest {
 		assertTrue(exception.getError().getMessage().contains("model_id"), exception.getError().getMessage());
 	}
 
+	/**
+	 * 同 provider、同 model_id 但类型不是 llm（例如一个已启用的 embedding / rerank 模型）必须同样按"未启用"
+	 * 拒：否则它会通过工作区检查被当成驱动模型，最后以生成器的 {@code MODEL_ERROR} 信封暴露——那正是设计反目标
+	 * 里写的"掩盖真实原因"。文案与错误码跟"没这条目"完全一致，不给用户多一个文案分叉。
+	 */
+	@Test
+	void rejectsEnabledModelWhoseTypeIsNotLlm() {
+		ModelEntity entity = enabledModelEntity("embedding");
+		when(modelManager.queryEnabledModelEntities()).thenReturn(List.of(entity));
+
+		BizException exception = assertThrows(BizException.class,
+				() -> serviceWithFactory(recordingFactory(FakeModel.Mode.NORMAL)).generate(request(INSTRUCTION)));
+
+		assertEquals(ErrorCode.INVALID_PARAMS.getCode(), exception.getError().getCode());
+		assertTrue(exception.getError().getMessage().contains("model_id"), exception.getError().getMessage());
+	}
+
+	/** 库里的 type 缺省就是 llm：类型留空的条目必须照常通过（`ModelManager` 不保证这个字段总被写）。 */
+	@Test
+	void acceptsEnabledModelWithNoTypeAtAll() {
+		ModelEntity entity = enabledModelEntity(null);
+		when(modelManager.queryEnabledModelEntities()).thenReturn(List.of(entity));
+		stubCredential(ENDPOINT, API_KEY);
+
+		Map<String, Object> envelope = serviceWithFactory(recordingFactory(FakeModel.Mode.NORMAL))
+			.generate(request(INSTRUCTION));
+
+		assertEquals(List.of(), envelope.get("errors"));
+	}
+
+	/** provider 为 null 时不能 NPE（那会变成 500 而不是参数错误）：按"不匹配"处理即可。 */
+	@Test
+	void rejectsNullProviderAsAMissingModelInsteadOfThrowingANullPointerException() {
+		ModelEntity entity = enabledModelEntity("llm");
+		when(modelManager.queryEnabledModelEntities()).thenReturn(List.of(entity));
+		AiToGraphGenerateRequest blankProvider = request(INSTRUCTION);
+		blankProvider.setProvider(null);
+
+		BizException exception = assertThrows(BizException.class,
+				() -> serviceWithFactory(recordingFactory(FakeModel.Mode.NORMAL)).generate(blankProvider));
+
+		assertEquals(ErrorCode.INVALID_PARAMS.getCode(), exception.getError().getCode());
+		assertTrue(exception.getError().getMessage().contains("model_id"), exception.getError().getMessage());
+	}
+
 	@Test
 	void rejectsProviderWithoutApiKey() {
 		stubEnabledModel();
@@ -195,9 +240,10 @@ class AiToGraphServiceTest {
 	 * {@link #CALLS_OF_ONE_FAILING_ATTEMPT} 次模型调用；把预算改回 3，整轮读数会变成 3 倍（每轮轨迹相同）。
 	 *
 	 * <p>
-	 * 两个读数都要，是因为它们分工不同：{@link RecordingFactory#created} 只是"最新那个客户端"，只看它会在
-	 * 预算为 3 时少读两轮；{@link RecordingFactory#callsAcrossAllCreatedClients()} 把每次新建出来的客户端
-	 * 的计数都加起来，才是"整轮一共调了几次模型"——预算相关的断言要用它。
+	 * 事实订正（曾写错过）：客户端的 {@code create} 每次 {@code generate()} 只被调用<b>一次</b>（在跑预算循环
+	 * 之前），所以这里两个读数本来就是同一个值——{@link RecordingFactory#callsAcrossAllCreatedClients()} 不是
+	 * 第二个"更重的"钉子，它只是把"整轮一共调了几次模型"的读法写明白，两者不会分叉。因此请勿据此把工厂改成
+	 * "每轮新建客户端"——生产不是那样，改了反而失真。
 	 */
 	@Test
 	void runsExactlyOneAttemptForTheInteractivePath() {
@@ -208,7 +254,8 @@ class AiToGraphServiceTest {
 		serviceWithFactory(factory).generate(request(INSTRUCTION));
 
 		assertEquals(CALLS_OF_ONE_FAILING_ATTEMPT, factory.created.calls,
-				"the first attempt alone is a planner call plus its one corrective retry");
+				"one attempt = a planner call plus its one corrective retry");
+		// 与上面同值：整轮只调了一次 create，所以"所有被创建过的客户端"就是同一个
 		assertEquals(CALLS_OF_ONE_FAILING_ATTEMPT, factory.callsAcrossAllCreatedClients(),
 				"the whole run must not retry: with a budget of 3 this reading would be 3x");
 	}
@@ -309,13 +356,25 @@ class AiToGraphServiceTest {
 
 	// —— 替身与断言辅助 ——
 
-	private void stubEnabledModel() {
+	/** 该 provider + model 的启用条目；{@code type} 传 {@code null} 表示库里没写这个字段。 */
+	private static ModelEntity enabledModelEntity(String type) {
 		ModelEntity entity = new ModelEntity();
 		entity.setProvider(PROVIDER);
 		entity.setModelId(MODEL_ID);
-		entity.setType("llm");
+		entity.setType(type);
 		entity.setEnable(true);
-		when(modelManager.queryEnabledModelEntities()).thenReturn(List.of(entity));
+		return entity;
+	}
+
+	private void stubEnabledModel() {
+		when(modelManager.queryEnabledModelEntities()).thenReturn(List.of(enabledModelEntity("llm")));
+	}
+
+	/**
+	 * 装配服务的构造器是包内可见的（Spring 只认带 {@code @Autowired} 的那个），测试与本测试同包、直接 new。
+	 */
+	private AiToGraphService serviceWithFactory(LlmClientFactory factory) {
+		return new AiToGraphService(modelManager, providerManager, factory);
 	}
 
 	private void stubCredential(String endpoint, String apiKey) {
@@ -326,10 +385,6 @@ class AiToGraphServiceTest {
 		info.setProvider(PROVIDER);
 		info.setCredential(credential);
 		when(providerManager.getProviderDetail(PROVIDER, false)).thenReturn(info);
-	}
-
-	private AiToGraphService serviceWithFactory(LlmClientFactory factory) {
-		return new AiToGraphService(modelManager, providerManager, factory);
 	}
 
 	/** 挂一个 logback appender 到 {@link AiToGraphService} 的 logger 上，收它这次调用发出的日志。 */
@@ -398,13 +453,14 @@ class AiToGraphServiceTest {
 	}
 
 	/**
-	 * 注入的工厂：记下服务交给它的 {@code baseUrl} / {@code apiKey} / {@code modelId}，并交出一个
-	 * {@link FakeModel}（用例 7 与端点钉子都靠这些记录）。
+	 * 注入的工厂：记下服务交给它的 {@code baseUrl} / {@code modelId}，并交出一个 {@link FakeModel}
+	 * （用例 7 与端点钉子都靠这些记录）。
 	 *
 	 * <p>
-	 * 注意 {@code created} 只指<b>最新</code>那个实例：外层循环每轮都会再调一次 {@link #create}，所以想看"整轮
-	 * 一共调了几次模型"必须用 {@link #callsAcrossAllCreatedClients()} 把所有实例的计数加起来（只盯
-	 * {@code created} 会在预算变回 3 时漏读后两轮）。
+	 * 事实订正：{@code create} 每次 {@code generate()} 只被调用<b>一次</code>（生产在跑预算循环之前就造好客户端，
+	 * 见 {@code AiToGraphService} 第 3 步），所以这里 {@code createdClients} 实际恒为单元素，
+	 * {@link #callsAcrossAllCreatedClients()} 与 {@code created.calls} 恒为同一个值——保留列表只是让"整轮一共调了
+	 * 几次模型"这个读法有个明确入口，不代表生产会每轮新建客户端。
 	 */
 	private static final class RecordingFactory implements LlmClientFactory {
 
@@ -416,8 +472,6 @@ class AiToGraphServiceTest {
 
 		private String baseUrl;
 
-		private String apiKey;
-
 		private String modelId;
 
 		RecordingFactory(FakeModel.Mode mode) {
@@ -427,14 +481,13 @@ class AiToGraphServiceTest {
 		@Override
 		public LlmClient create(String baseUrl, String apiKey, String modelId) {
 			this.baseUrl = baseUrl;
-			this.apiKey = apiKey;
 			this.modelId = modelId;
 			this.created = new FakeModel(modelId, mode);
 			this.createdClients.add(created);
 			return created;
 		}
 
-		/** 本次生成一共发生了几次模型调用（全部被创建出来的假模型实例的计数之和）。 */
+		/** 本次生成一共发生了几次模型调用（被创建出来的假模型实例的计数之和）。 */
 		int callsAcrossAllCreatedClients() {
 			return createdClients.stream().mapToInt(client -> client.calls).sum();
 		}

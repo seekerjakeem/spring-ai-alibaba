@@ -20,12 +20,11 @@ import com.alibaba.cloud.ai.studio.generator.llm.LlmClient;
 import com.alibaba.cloud.ai.studio.generator.llm.OpenAiCompatClient;
 
 /**
- * How the AI-to-Graph assembly layer builds the generator's model client.
+ * 装配层怎么造生成器要用的模型客户端。
  *
  * <p>
- * A seam for tests and for a future non-OpenAI protocol: the production
- * implementation is {@link OpenAiCompatClient}, unit tests inject a scripted
- * client instead of talking to a provider.
+ * 为什么做成接口：给测试一个替换模型的接缝（单元测试注入脚本化假模型，而不是真去打供应商），将来要接非
+ * OpenAI 兼容协议时也从这里换。生产实现就是 {@link OpenAiCompatClient}。
  *
  * @since 1.0.0.3
  */
@@ -34,18 +33,18 @@ import com.alibaba.cloud.ai.studio.generator.llm.OpenAiCompatClient;
 public interface LlmClientFactory {
 
 	/**
-	 * Builds the client that drives the generation.
-	 * @param baseUrl provider endpoint, passed through verbatim
-	 * @param apiKey decrypted provider credential
-	 * @param modelId registered model identifier
-	 * @return the client to drive the generator with
+	 * 造一个驱动生成的客户端。
+	 * @param baseUrl 供应商端点，原样使用（不做路径改写，见 {@code AiToGraphService} 第 3 步的注释）
+	 * @param apiKey 解密后的供应商凭据
+	 * @param modelId 注册的模型标识
+	 * @return 驱动生成用的客户端
 	 */
 	LlmClient create(String baseUrl, String apiKey, String modelId);
 
 	/**
-	 * The default factory: the OpenAI-compatible client, which appends
-	 * {@code /chat/completions} itself.
-	 * @return factory building {@link OpenAiCompatClient} instances
+	 * 默认工厂：OpenAI 兼容客户端——它自己会把 {@code /chat/completions} 拼到 baseUrl 后面，所以这里的
+	 * baseUrl 必须原样传，不能被"补版本段"。
+	 * @return 产出 {@link OpenAiCompatClient} 的工厂
 	 */
 	static LlmClientFactory openAiCompat() {
 		return OpenAiCompatClient::new;
